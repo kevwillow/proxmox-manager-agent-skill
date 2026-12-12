@@ -16,6 +16,10 @@
 # The token and pin are read from files on every call, so they never sit in
 # the environment or on a command line. Requires curl 7.76+ and jq.
 
+# On Windows (Git Bash, MSYS2, Cygwin) jq is a native build whose -r output
+# ends lines in CRLF; the stray \r breaks every comparison below. -b keeps LF.
+case "${OSTYPE:-}" in msys*|cygwin*) jq() { command jq -b "$@"; } ;; esac
+
 # pve_api METHOD PATH [curl args...]: prints the JSON response, and returns
 # non-zero when the request fails, takes over 120 s, or Proxmox refuses it.
 # Don't pipe it into jq: the pipe hides a failed transfer. Capture, then parse.
