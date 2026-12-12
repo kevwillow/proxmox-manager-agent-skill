@@ -64,6 +64,10 @@ Second pass, from two more cold reviews of 1.6.0:
   `lxc-from-template.sh` no longer overwrites bash's `HOSTNAME` variable.
 - **`scripts/iso-import.sh`:** the free-space check uses `df -P`, so a long device
   name can't wrap the line and shift the columns.
+- **`scripts/pve-api.sh`:** on Windows (Git Bash, MSYS2, Cygwin) the helpers call
+  `jq -b`, so `-r` output has no stray carriage returns. Found by the new Windows CI.
+- **CI:** `.github/workflows/ci.yml` runs shellcheck and both test suites on Linux,
+  and both test suites under Git Bash on Windows.
 
 ## 1.6.0 (2026-11-25)
 
