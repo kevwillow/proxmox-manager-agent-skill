@@ -35,8 +35,9 @@ sudo -n mount /dev/sda1 /mnt/ventoy &&
 mountpoint -q /mnt/ventoy &&
 sudo -n find /mnt/ventoy -maxdepth 2 -name "*.iso" &&
 
-# 3. Copy
-sudo -n cp /mnt/ventoy/*.iso /var/lib/vz/template/iso/ &&
+# 3. Copy. The user runs this as root: cp is not in the Mode B sudoers
+#    (SKILL.md pitfall #7). scripts/iso-import.sh, run as root, does 1-5 with checks.
+cp -n /mnt/ventoy/*.iso /var/lib/vz/template/iso/ &&
 
 # 4. Confirm via Proxmox API
 sudo -n pvesh get /nodes/localhost/storage/local/content --content iso &&

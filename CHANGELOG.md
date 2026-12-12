@@ -1,5 +1,49 @@
 # Changelog
 
+## Unreleased
+
+Fixes from six blind reviews (2026-12-12). Each finding was checked against the code
+before it was fixed; the offline suites cover every script change, and each new test
+was seen to fail on the 1.6.0 code. Two API facts were checked on PVE 9.2.32
+(`type=ct` is refused with 400; a task log reports its `total`).
+
+- **`install.sh`:** a default run no longer aborts on a missing OpenClaw workspace
+  (it skips it, so Cursor installs); a re-install replaces the old copy whole, so
+  removed files go; unknown agent names stop the run before anything is written;
+  `$HOME` is passed to Python as an argument, not pasted into its source; a flag
+  without a value is a clean error.
+- **`pve-api.sh`:** `pve_api` refuses to connect without a host, a `sha256//` pin or
+  a token (with `-k`, an empty pin was no TLS check at all), and adds the
+  `PVEAPIToken=` prefix when the file lacks it, so `proximo-token-setup.sh`'s files
+  work. A failed task's log is read from its end. `pve_isolate_copy` refuses a disk
+  that is a host path (`/dev/...`), as `restore_test.md` already did.
+- **`proximo-token-setup.sh`:** `WRITE_EXPIRE_HOURS=08` silently made a write token
+  that never expired; spaces in `TEMPLATE_IDS` broke the pool add; a failed token
+  create left an empty token file. All fixed.
+- **`iso-import.sh`:** mounts the stick read-only, finds `.ISO`, refuses to overwrite
+  an ISO of the same name, handles a trailing `/` on the target, and cleans up after
+  a failed mount.
+- **`add-nvme-storage.sh`:** checks the mount prefix and storage names (ext4 labels
+  hold 16 bytes), asks for content types instead of always `images,rootdir`.
+- **`lxc-from-template.sh`:** no `--password` (it showed in the process list);
+  unprivileged containers get `nesting=1` as in the web UI. `proxmox-status.sh` uses
+  the short host name for the node.
+- **SKILL.md:** the soft-blacklist rows for `vzdump --remove 0` and
+  `qm snapshot --vmstate 0` were backwards; `pvesm remove --nostart` does not exist;
+  `/cluster/resources --type ct` is refused; the root SSH key step had no input and
+  would answer a host-key prompt with the password; the firewall check accepted any
+  rule from the subnet, and the "dead-man revert" it pointed to does not cover the
+  firewall (a firewall revert is given); the cloud-init recipe replaced `local`'s
+  content types instead of adding to them, and its template now uses an ID in the
+  agent's range (8900); `qm monitor` lacked `sudo -n`; pitfall #11 was wrong;
+  rollback joins the soft blacklist; the blocklists are called instructions, not
+  controls.
+- **References:** `pveum user token remove` (not `delete`); firewall group rules live
+  at `/cluster/firewall/groups/<group>`; `pvecm addlink` and `corsync` do not exist;
+  `pvesr` job IDs are `<vmid>-<n>`; a single node needs no `pvecm create`;
+  `lvcreate -l` (not `-L`) takes a percentage; disk-creating commands are the user's
+  as root, not `sudo -n`.
+
 ## 1.6.0 (2026-11-25)
 
 Measured on PVE 9.2.2 with Proximo 0.56.0, and re-run on PVE 9.2.32 and 8.4.21.

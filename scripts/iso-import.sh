@@ -1,11 +1,12 @@
 #!/bin/bash
-# proxmox-iso-import.sh — Ventoy USB to Proxmox ISO storage, with pre-flight checks.
+# iso-import.sh — Ventoy USB to Proxmox ISO storage, with pre-flight checks.
 #
-# Usage (as root on Proxmox, or with sudo from a sudoers-allowed user):
-#   bash proxmox-iso-import.sh <ventoy-device> <target-mount>
+# Usage (as root on Proxmox: it runs mount, cp and pvesm directly, and the
+# Mode B sudoers file does not allow cp):
+#   bash iso-import.sh <ventoy-device> <target-mount>
 #
 # Example:
-#   bash proxmox-iso-import.sh /dev/sda1 /mnt/iso
+#   bash iso-import.sh /dev/sda1 /mnt/iso
 #
 # What it does:
 #   1. Confirms ventoy device is mounted or mountable
@@ -17,7 +18,9 @@
 #   6. Lists the storage's ISO content if the target is registered storage.
 #      There is no index to refresh: Proxmox scans the directory on each request.
 #
-# Safety: never deletes files. Never overwrites the boot disk.
+# Safety: never deletes or overwrites files: it stops before copying if an ISO
+# of the same name is already in the target, or two on the stick share a name.
+# Mounts the stick read-only.
 # Refuses to run if target is on the same mount as the boot disk AND
 # total ISO size exceeds available space (would fill /).
 
@@ -25,6 +28,7 @@ set -euo pipefail
 
 VENTOY_DEV="${1:-}"
 TARGET_MOUNT="${2:-}"
+TARGET_MOUNT="${TARGET_MOUNT%/}"   # /mnt/iso/ would not match pvesm path below
 
 if [[ -z "$VENTOY_DEV" || -z "$TARGET_MOUNT" ]]; then
     echo "Usage: $0 <ventoy-device> <target-mount>"
@@ -58,18 +62,23 @@ if [[ "$BOOT_DEV" == "$TARGET_DEV" ]]; then
 fi
 
 # Make sure the Ventoy filesystem is mounted
+# The trap goes in first, so a failed mount still removes the temp directory.
+TEMP_MOUNT=""
+CLEANUP_MOUNT=0
+cleanup() {
+    if [[ $CLEANUP_MOUNT -eq 1 ]]; then umount "$TEMP_MOUNT" || return; fi
+    if [[ -n $TEMP_MOUNT ]]; then rmdir "$TEMP_MOUNT"; fi
+}
+trap cleanup EXIT
 if ! findmnt -n "$VENTOY_DEV" >/dev/null; then
-    echo "Mounting $VENTOY_DEV temporarily..."
+    echo "Mounting $VENTOY_DEV read-only, temporarily..."
     TEMP_MOUNT=$(mktemp -d)
-    mount "$VENTOY_DEV" "$TEMP_MOUNT"
-    VENTOY_PATH="$TEMP_MOUNT"
+    mount -o ro "$VENTOY_DEV" "$TEMP_MOUNT"
     CLEANUP_MOUNT=1
+    VENTOY_PATH="$TEMP_MOUNT"
 else
     VENTOY_PATH=$(findmnt -no TARGET "$VENTOY_DEV" | head -1)
-    CLEANUP_MOUNT=0
 fi
-
-trap '[[ $CLEANUP_MOUNT -eq 1 ]] && umount "$TEMP_MOUNT" && rmdir "$TEMP_MOUNT"' EXIT
 
 # --- Inventory ---
 
@@ -83,7 +92,7 @@ while IFS= read -r -d '' iso; do
     printf "  %10s  %s\n" "$HUMAN" "$(basename "$iso")"
     ISO_FILES+=("$iso")
     TOTAL_BYTES=$((TOTAL_BYTES + SIZE))
-done < <(find "$VENTOY_PATH" -maxdepth 3 -name "*.iso" -print0 | sort -z)
+done < <(find "$VENTOY_PATH" -maxdepth 3 -iname "*.iso" -print0 | sort -z)   # FAT sticks often hold .ISO
 # bash hides a process substitution's failure unless asked.
 wait $! || { echo "ERROR: could not read all of $VENTOY_PATH"; exit 1; }
 
@@ -112,6 +121,22 @@ if (( TOTAL_BYTES > AVAIL_BYTES )); then
     exit 1
 fi
 
+# --- Name clashes: the copy is flat, so refuse before writing anything ---
+
+CLASH=$(for iso in "${ISO_FILES[@]}"; do basename "$iso"; done | sort | uniq -d)
+for iso in "${ISO_FILES[@]}"; do
+    name=$(basename "$iso")
+    if [[ -e "$ISO_DIR/$name" ]]; then CLASH+=$'\n'"$name (already in $ISO_DIR)"; fi
+done
+CLASH=$(sed '/^$/d' <<<"$CLASH")
+if [[ -n "$CLASH" ]]; then
+    echo
+    echo "ERROR: refusing to copy; these names would overwrite a file:"
+    sed 's/^/  /' <<<"$CLASH"
+    echo "Rename or remove them first. Nothing was copied."
+    exit 1
+fi
+
 # --- Confirm ---
 
 echo
@@ -125,7 +150,7 @@ echo
 echo
 echo "Copying..."
 mkdir -p "$ISO_DIR"
-cp -v "${ISO_FILES[@]}" "$ISO_DIR/" 2>&1 | tail -20
+cp -nv "${ISO_FILES[@]}" "$ISO_DIR/" 2>&1 | tail -20   # -n: the check above ran; never overwrite anyway
 
 # --- Post-copy ---
 

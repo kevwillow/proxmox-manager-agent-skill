@@ -3,7 +3,8 @@
 #
 # Usage:
 #   vm-from-iso.sh --name <vmname> --iso <isoname> [--vmid N] [--memory 2048] \
-#                  [--cores 2] [--disk 32] [--bridge vmbr0] [--ostype l26]
+#                  [--cores 2] [--disk 32] [--bridge vmbr0] [--ostype l26] \
+#                  [--storage local-lvm] [--iso-storage local]
 #
 # Examples:
 #   vm-from-iso.sh --name ubuntu-test --iso ubuntu-24.04-live-server-amd64.iso
@@ -13,7 +14,8 @@
 #   - Run on the Proxmox host as root, or as a user with the sudoers allowlist.
 #   - The ISO must already be on an ISO storage: 'local' by default
 #     (/var/lib/vz/template/iso/), or pass --iso-storage <storage-id>.
-#   - VMID defaults to Proxmox's next free ID. Override with --vmid.
+#   - VMID defaults to Proxmox's next free ID. An agent passes --vmid from
+#     its own range (SKILL.md operating rule 2).
 #   - Disk defaults to local-lvm (thin provisioning). Override with --storage.
 
 set -euo pipefail
@@ -34,22 +36,25 @@ STORAGE="local-lvm"
 ISO_STORAGE="local"
 
 usage() {
-    sed -n '2,15p' "$0"
+    sed -n '2,19p' "$0"
     exit 1
 }
 
+# need FLAG [VALUE...]: a flag that takes a value must have one.
+need() { [[ $# -ge 2 && -n "$2" ]] || { echo "ERROR: $1 needs a value" >&2; exit 1; }; }
+
 while [[ $# -gt 0 ]]; do
     case "$1" in
-        --name)    NAME="$2"; shift 2 ;;
-        --iso)     ISO="$2"; shift 2 ;;
-        --vmid)    VMID="$2"; shift 2 ;;
-        --memory)  MEMORY="$2"; shift 2 ;;
-        --cores)   CORES="$2"; shift 2 ;;
-        --disk)    DISK="$2"; shift 2 ;;
-        --bridge)  BRIDGE="$2"; shift 2 ;;
-        --ostype)  OSTYPE="$2"; shift 2 ;;
-        --storage) STORAGE="$2"; shift 2 ;;
-        --iso-storage) ISO_STORAGE="$2"; shift 2 ;;
+        --name)    need "$@"; NAME="$2"; shift 2 ;;
+        --iso)     need "$@"; ISO="$2"; shift 2 ;;
+        --vmid)    need "$@"; VMID="$2"; shift 2 ;;
+        --memory)  need "$@"; MEMORY="$2"; shift 2 ;;
+        --cores)   need "$@"; CORES="$2"; shift 2 ;;
+        --disk)    need "$@"; DISK="$2"; shift 2 ;;
+        --bridge)  need "$@"; BRIDGE="$2"; shift 2 ;;
+        --ostype)  need "$@"; OSTYPE="$2"; shift 2 ;;
+        --storage) need "$@"; STORAGE="$2"; shift 2 ;;
+        --iso-storage) need "$@"; ISO_STORAGE="$2"; shift 2 ;;
         -h|--help) usage ;;
         *) echo "ERROR: unknown arg: $1" >&2; usage ;;
     esac

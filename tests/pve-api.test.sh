@@ -14,6 +14,12 @@ out=$(pve_wait "$UPID" 9); rc=$?; check "ok-task output" "$out" "OK"; check "ok-
 
 pve_api() { case $2 in */status) echo '{"data":{"status":"stopped","exitstatus":"clone failed: disk full"}}';; */log*) echo '{"data":[{"t":"line1"},{"t":"boom"}]}';; esac; }
 out=$(pve_wait "$UPID" 9 2>"$ERR"); rc=$?; check "failed-task rc" "$rc" 1; check "failed-task output" "$out" "clone failed: disk full"; check "failed-task log on stderr" "$(tail -1 "$ERR")" "boom"
+# A long log: the lines shown are its last ones, read from the end by the count PVE reports.
+pve_api() { case $2 in */status) echo '{"data":{"status":"stopped","exitstatus":"failed"}}';;
+  *start=0\&limit=1) echo '{"data":[{"n":1,"t":"first"}],"total":900}';;
+  *start=880\&limit=20) echo '{"data":[{"n":900,"t":"the real error"}],"total":900}';;
+  *) echo '{"data":[{"t":"wrong page"}]}';; esac; }
+pve_wait "$UPID" 9 >/dev/null 2>"$ERR"; check "long log: last lines shown" "$(tail -1 "$ERR")" "the real error"
 
 # A task that finished with warnings (e.g. a network apply on a host without the SDN source line)
 # ends "WARNINGS: <n>": it ran to the end, so it counts as done, and its log goes to stderr.
@@ -122,9 +128,30 @@ copy ''
 check "isolate: empty response refused" "$(isolate)" 1
 check "isolate: empty response not written" "$(wc -c <"$PUTS")" 0
 
-for dev in '"hostpci0":"0000:01:00.0"' '"usb1":"host=1-2"' '"virtiofs0":"share"' '"args":"-S"' '"hookscript":"local:snippets/h.sh"' '"parallel0":"/dev/parport0"' '"serial1":"/dev/ttyS0"'; do
+for dev in '"scsi1":"/dev/disk/by-id/ata-X"' '"virtio0":"/dev/sdb"' '"hostpci0":"0000:01:00.0"' '"usb1":"host=1-2"' '"virtiofs0":"share"' '"args":"-S"' '"hookscript":"local:snippets/h.sh"' '"parallel0":"/dev/parport0"' '"serial1":"/dev/ttyS0"'; do
   copy "{\"data\":{$dev}}"
   check "isolate: refuses ${dev%%:*}" "$(isolate)" 1
   check "isolate: ${dev%%:*} not written" "$(wc -c <"$PUTS")" 0
 done
+copy '{"data":{"scsi0":"local-lvm:vm-8100-disk-0,size=8G","ide2":"none,media=cdrom"}}'
+check "isolate: storage-backed disks are fine" "$(isolate)" 0
+
+# The real pve_api: no connection without a host, a pin and a token; a bare token gets its prefix.
+(
+  source "${1:-$(dirname "$0")/../scripts/pve-api.sh}"
+  D=$(mktemp -d); trap 'rm -rf "$D"' EXIT
+  curl() { local a h=; for a; do [[ $a == @* ]] && h=$(cat "${a#@}"); done; echo "curl $h|$*" >>"$D/calls"; }
+  printf 'sha256//abc' >"$D/pin"; printf 'a@pve!t=s' >"$D/tok"
+  PVE_HOST=h PVE_PIN_FILE=$D/pin PVE_TOKEN_FILE=$D/tok pve_api GET /x
+  check "pve_api: bare token gets PVEAPIToken=" "$(grep -c '^curl Authorization: PVEAPIToken=a@pve!t=s|' "$D/calls")" 1
+  : >"$D/calls"
+  PVE_HOST='' PVE_PIN_FILE=$D/pin PVE_TOKEN_FILE=$D/tok pve_api GET /x 2>/dev/null; a=$?
+  : >"$D/empty"
+  PVE_HOST=h PVE_PIN_FILE=$D/empty PVE_TOKEN_FILE=$D/tok pve_api GET /x 2>/dev/null; b=$?
+  PVE_HOST=h PVE_PIN_FILE=$D/missing PVE_TOKEN_FILE=$D/tok pve_api GET /x 2>/dev/null; c=$?
+  PVE_HOST=h PVE_PIN_FILE=$D/pin PVE_TOKEN_FILE=$D/empty pve_api GET /x 2>/dev/null; d=$?
+  check "pve_api: no host, empty pin, missing pin, empty token all refused" "$a$b$c$d" 1111
+  check "pve_api: none of them connected" "$(wc -l <"$D/calls")" 0
+  exit $fail
+) || fail=1
 exit $fail

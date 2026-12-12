@@ -37,7 +37,8 @@
 # destroy every guest there. The script lists its members.
 # Clone with pool=agent so new guests land inside the write token's reach.
 # Each secret goes straight into /root/proximo-<name>.token (mode 600) and is
-# never printed. Copy both to the agent's machine, then delete them here.
+# never printed. The file holds proximo@pve!<name>=<secret>, the form Proximo
+# reads; scripts/pve-api.sh takes it too and adds the PVEAPIToken= prefix itself. Copy both to the agent's machine, then delete them here.
 #
 # Undo everything. Remove the tokens BEFORE the user: deleting only the user
 # leaves the tokens' ACL lines behind in /etc/pve/user.cfg (measured):
@@ -62,6 +63,9 @@ WRITE_EXPIRE_HOURS=0                  # whole hours; 0 = never. Proximo recommen
 U=proximo@pve
 
 [[ "$WRITE_EXPIRE_HOURS" =~ ^[0-9]+$ ]] || { echo "WRITE_EXPIRE_HOURS must be whole hours, got '$WRITE_EXPIRE_HOURS'" >&2; exit 1; }
+WRITE_EXPIRE_HOURS=$((10#$WRITE_EXPIRE_HOURS))   # 08 is not octal here
+TEMPLATE_IDS=${TEMPLATE_IDS// /}
+[[ "$TEMPLATE_IDS" =~ ^([0-9]+(,[0-9]+)*)?$ ]] || { echo "TEMPLATE_IDS must be VMIDs separated by commas, got '$TEMPLATE_IDS'" >&2; exit 1; }
 
 id_ok() { pvesh get "$1" >/dev/null 2>&1; }
 
@@ -74,7 +78,7 @@ id_ok /pools/templates || pveum pool add templates --comment "Templates the AI a
 MISSING=$(pvesh get /pools --poolid templates --output-format json | python3 -c '
 import json,sys
 have = {m.get("vmid") for m in json.load(sys.stdin)[0]["members"]}
-print(",".join(i for i in sys.argv[1].split(",") if i.strip() and int(i) not in have))' "$TEMPLATE_IDS")
+print(",".join(sorted({i for i in sys.argv[1].split(",") if i and int(i) not in have}, key=int)))' "$TEMPLATE_IDS")
 [ -z "$MISSING" ] || pvesh set /pools/templates --vms "$MISSING"
 
 pvesh get /pools --poolid agent --output-format json | python3 -c '
@@ -93,11 +97,18 @@ mint() {  # mint NAME EXPIRE: create the token, secret straight to a 600 file
         echo "  pveum user token remove $U $1   then re-run this script."
         return
     fi
-    rm -f "/root/proximo-$1.token"   # a leftover file keeps its old mode; recreate under umask 077
-    pvesh create "/access/users/$U/token/$1" --privsep 1 --expire "$2" --output-format json \
+    # Written beside the final name and moved in only when whole, so a failed
+    # create leaves no empty token file behind. Under umask 077, so mode 600.
+    local f="/root/proximo-$1.token"
+    rm -f "$f.new"
+    if ! pvesh create "/access/users/$U/token/$1" --privsep 1 --expire "$2" --output-format json \
       | python3 -c 'import json,sys; print(sys.argv[1] + "=" + json.load(sys.stdin)["value"], end="")' "$U!$1" \
-      > "/root/proximo-$1.token"
-    chmod 600 "/root/proximo-$1.token"
+      > "$f.new" || [ ! -s "$f.new" ]; then
+        rm -f "$f.new"
+        echo "Creating token $U!$1 failed; no token file written." >&2
+        exit 1
+    fi
+    chmod 600 "$f.new" && mv -f "$f.new" "$f"
     echo "Token written to /root/proximo-$1.token (not shown)."
 }
 EXPIRE=0

@@ -4,6 +4,9 @@
 #
 # Usage:
 #   lxc-from-template.sh --hostname <name> --template <tpl> [options]
+#   Options: --ctid N --memory MB --cores N --disk GB --bridge B --storage S
+#            --tpl-storage S --ip CIDR --gateway IP --ssh-key FILE
+#            --features LIST --privileged --no-onboot
 #
 # Examples:
 #   lxc-from-template.sh --hostname pihole --template debian-12-standard_12.5-1_amd64.tar.zst --memory 512 --cores 1
@@ -14,10 +17,14 @@
 #   - Run on the Proxmox host as root, or as a user with the sudoers allowlist.
 #   - The template must already be downloaded with `pveam download <storage> <tpl>`.
 #     `pveam available` also lists arm64 builds; pick the one matching the host.
-#   - CTID defaults to Proxmox's next free ID. Override with --ctid.
+#   - CTID defaults to Proxmox's next free ID. An agent passes --ctid from
+#     its own range (SKILL.md operating rule 2).
 #   - Disk defaults to local-lvm (thin provisioning). Override with --storage.
-#   - --ssh-key <file> installs a public key for root; prefer it to --password,
-#     which is visible in the process list while pct runs.
+#   - --ssh-key <file> installs a public key for root. There is no --password:
+#     pct takes it only on its command line, where the process list shows it.
+#     Set one afterwards with `pct exec <ctid> -- passwd` if needed.
+#   - Unprivileged containers get nesting=1 (as the web UI does), which current
+#     systemd needs; --features replaces it.
 
 set -euo pipefail
 
@@ -39,32 +46,34 @@ GATEWAY=""
 ONBOOT=1
 UNPRIVILEGED=1
 FEATURES=""
-PASSWORD=""
 SSH_KEY=""
 
 usage() {
-    sed -n '2,21p' "$0"
+    sed -n '2,26p' "$0"
     exit 1
 }
 
+# need FLAG [VALUE...]: a flag that takes a value must have one.
+need() { [[ $# -ge 2 && -n "$2" ]] || { echo "ERROR: $1 needs a value" >&2; exit 1; }; }
+
 while [[ $# -gt 0 ]]; do
     case "$1" in
-        --hostname)    HOSTNAME="$2"; shift 2 ;;
-        --template)    TEMPLATE="$2"; shift 2 ;;
-        --ctid)        CTID="$2"; shift 2 ;;
-        --memory)      MEMORY="$2"; shift 2 ;;
-        --cores)       CORES="$2"; shift 2 ;;
-        --disk)        DISK="$2"; shift 2 ;;
-        --bridge)      BRIDGE="$2"; shift 2 ;;
-        --storage)     STORAGE="$2"; shift 2 ;;
-        --tpl-storage) TPL_STORAGE="$2"; shift 2 ;;
-        --ip)          IP="$2"; shift 2 ;;
-        --gateway)     GATEWAY="$2"; shift 2 ;;
-        --password)    PASSWORD="$2"; shift 2 ;;
-        --ssh-key)     SSH_KEY="$2"; shift 2 ;;
+        --hostname)    need "$@"; HOSTNAME="$2"; shift 2 ;;
+        --template)    need "$@"; TEMPLATE="$2"; shift 2 ;;
+        --ctid)        need "$@"; CTID="$2"; shift 2 ;;
+        --memory)      need "$@"; MEMORY="$2"; shift 2 ;;
+        --cores)       need "$@"; CORES="$2"; shift 2 ;;
+        --disk)        need "$@"; DISK="$2"; shift 2 ;;
+        --bridge)      need "$@"; BRIDGE="$2"; shift 2 ;;
+        --storage)     need "$@"; STORAGE="$2"; shift 2 ;;
+        --tpl-storage) need "$@"; TPL_STORAGE="$2"; shift 2 ;;
+        --ip)          need "$@"; IP="$2"; shift 2 ;;
+        --gateway)     need "$@"; GATEWAY="$2"; shift 2 ;;
+        --password)    echo "ERROR: --password is not supported (it would show in the process list); use --ssh-key" >&2; exit 1 ;;
+        --ssh-key)     need "$@"; SSH_KEY="$2"; shift 2 ;;
         --privileged)  UNPRIVILEGED=0; shift 1 ;;
         --no-onboot)   ONBOOT=0; shift 1 ;;
-        --features)    FEATURES="$2"; shift 2 ;;
+        --features)    need "$@"; FEATURES="$2"; shift 2 ;;
         -h|--help)     usage ;;
         *) echo "ERROR: unknown arg: $1" >&2; usage ;;
     esac
@@ -100,13 +109,11 @@ fi
 FEAT_ARGS=()
 if [[ -n "$FEATURES" ]]; then
     FEAT_ARGS=(--features "$FEATURES")
+elif [[ "$UNPRIVILEGED" == 1 ]]; then
+    FEAT_ARGS=(--features nesting=1)
 fi
 
-# Build password arg (if empty, omit --password)
 PASS_ARGS=()
-if [[ -n "$PASSWORD" ]]; then
-    PASS_ARGS=(--password "$PASSWORD")
-fi
 if [[ -n "$SSH_KEY" ]]; then
     PASS_ARGS+=(--ssh-public-keys "$SSH_KEY")
 fi
