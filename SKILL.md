@@ -129,14 +129,23 @@ Bootstrap this mode as follows:
    ```
 4. Install the root SSH key without `sshpass`, using OpenSSH askpass. On PVE,
    `/root/.ssh/authorized_keys` is a symlink to
-   `/etc/pve/priv/authorized_keys`. With askpass forced, a first-connection
-   host-key prompt would be answered with the password, so accept the new key
-   explicitly, and have the user compare its fingerprint with
-   `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` on the console.
+   `/etc/pve/priv/authorized_keys`. The password must not go to an unchecked
+   host: first fetch the host key, and add it to `known_hosts` only after the
+   user has compared its fingerprint with
+   `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` on the host's console.
+   With askpass forced, an unknown key would otherwise be "answered" with the
+   password, so the login insists on a known key.
 
    ```bash
+   ssh-keyscan -t ed25519 $H > hostkey && ssh-keygen -lf hostkey   # the user compares this
+   ```
+
+   Only once the user says the fingerprints match:
+
+   ```bash
+   cat hostkey >> ~/.ssh/known_hosts && rm hostkey &&
    SSH_ASKPASS=<script-that-cats-the-password-file> SSH_ASKPASS_REQUIRE=force DISPLAY=x \
-     setsid -w ssh -o PubkeyAuthentication=no -o StrictHostKeyChecking=accept-new root@$H \
+     setsid -w ssh -o PubkeyAuthentication=no -o StrictHostKeyChecking=yes root@$H \
      'cat >> /root/.ssh/authorized_keys' < ~/.ssh/<key>.pub
    ```
 

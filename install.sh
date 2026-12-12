@@ -177,7 +177,19 @@ do_install() {
         return 1
     fi
     chmod +x "$stage/scripts"/*.sh "$stage/templates"/*.sh 2>/dev/null || true
-    rm -rf "$target" && mv "$stage" "$target" || { echo "[$agent] ERROR: could not replace $target"; return 1; }
+    # Move the old copy aside, not delete it, until the new one is in place.
+    local old="$target.old.$$"
+    rm -rf "$old"
+    if [[ -e "$target" ]] && ! mv "$target" "$old"; then
+        echo "[$agent] ERROR: could not move the old install aside; it is unchanged"
+        rm -rf "$stage"; return 1
+    fi
+    if ! mv "$stage" "$target"; then
+        [[ -e "$old" ]] && mv "$old" "$target"
+        echo "[$agent] ERROR: could not put the new copy in place; the old install is back"
+        rm -rf "$stage"; return 1
+    fi
+    rm -rf "$old"
 
     echo "[$agent] Installed:"
     echo "  $target/SKILL.md ($(wc -c < "$target/SKILL.md") bytes)"

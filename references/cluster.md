@@ -111,7 +111,8 @@ qm migrate <vmid> <target-node> --online 1 --targetstorage <storage>
 
 ## Storage replication
 
-ZFS and Ceph storage can be replicated between nodes for redundancy:
+Guests on local ZFS can be replicated between nodes (`pvesr` works with ZFS
+only; Ceph is shared storage and needs no replication):
 
 ```bash
 # Schedule replication

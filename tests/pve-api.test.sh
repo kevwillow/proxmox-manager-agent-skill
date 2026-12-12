@@ -151,6 +151,10 @@ check "isolate: storage-backed disks are fine" "$(isolate)" 0
   PVE_HOST=h PVE_PIN_FILE=$D/missing PVE_TOKEN_FILE=$D/tok pve_api GET /x 2>/dev/null; c=$?
   PVE_HOST=h PVE_PIN_FILE=$D/pin PVE_TOKEN_FILE=$D/empty pve_api GET /x 2>/dev/null; d=$?
   check "pve_api: no host, empty pin, missing pin, empty token all refused" "$a$b$c$d" 1111
+  printf 'abc' >"$D/badpin"; printf 'justasecret' >"$D/badtok"
+  PVE_HOST=h PVE_PIN_FILE=$D/badpin PVE_TOKEN_FILE=$D/tok pve_api GET /x 2>/dev/null; a=$?
+  PVE_HOST=h PVE_PIN_FILE=$D/pin PVE_TOKEN_FILE=$D/badtok pve_api GET /x 2>/dev/null; b=$?
+  check "pve_api: a pin without sha256// and a token without user@realm!id= are refused" "$a$b" 11
   check "pve_api: none of them connected" "$(wc -l <"$D/calls")" 0
   exit $fail
 ) || fail=1

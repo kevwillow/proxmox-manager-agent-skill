@@ -276,6 +276,11 @@ check "install: OpenClaw is skipped, not created" "$(said '\[openclaw\] Skipped'
 echo old >"$T/ho'me/.claude/skills/proxmox-manager-agent/scripts/removed-upstream.sh"
 inst --agent claude
 check "install: a re-install drops files removed upstream" "$([[ -e "$T/ho'me/.claude/skills/proxmox-manager-agent/scripts/removed-upstream.sh" ]] && echo kept || echo gone)" gone
+mkdir -p "$T/realmv"; ln -sf "$(command -v mv)" "$T/realmv/mv"
+stub mv 'case "$1" in *.new.*) exit 1;; esac; exec "'"$T"'/realmv/mv" "$@"'
+PATH="$T/bin:$PATH" inst --agent claude; rc=$?
+check "install: a failed swap is non-zero and puts the old copy back" "$(nonzero $rc)$([[ -f "$T/ho'me/.claude/skills/proxmox-manager-agent/SKILL.md" ]] && echo kept)" yeskept
+rm -f "$T/bin/mv"
 inst --agent openclaw; rc=$?
 check "install: OpenClaw asked for by name but missing is non-zero" "$(nonzero $rc)" yes
 rm -rf "$T/ho'me/.codex"
@@ -297,7 +302,8 @@ tok_run() {  # tok_run TEMPLATE_IDS EXPIRE_HOURS TOKEN-CREATE-STUB
 "set /pools/templates"*) echo "pvesh $*" >>"$LOG";;
 "create /access/users/"*) echo "pvesh $*" >>"$LOG"; '"$3"';;
 *) exit 0;; esac'
-  stub pveum 'case "$*" in "acl list"*) echo "[]";; esac; exit 0'
+  stub pveum 'echo "$*" >>"${LOG%/*}/pveum.log"; case "$*" in "acl list"*) echo "[]";; esac; exit 0'
+  rm -f "$T/pveum.log"
   rm -f "$T"/proximo-*.token*
   run "$T/tok.sh"
 }
@@ -309,6 +315,8 @@ check "token setup: token file holds user!name=secret" "$(cat "$T/proximo-write.
 tok_run '' 0 'exit 1'; rc=$?
 check "token setup: a failed create is non-zero" "$(nonzero $rc)" yes
 check "token setup: and leaves no token file" "$(compgen -G "$T/proximo-*" | wc -l)" 0
+tok_run '' 0 'echo "{\"value\":"'; rc=$?
+check "token setup: a created token whose secret was lost is removed" "$(nonzero $rc)$(grep -c 'token remove proximo@pve read' "$T/pveum.log" 2>/dev/null)" yes1
 
 ## Controls: with every step working, the same blocks do their job.
 OK='pve_api() { echo "api $*" >>"$LOG"; echo "{\"data\":{}}"; }

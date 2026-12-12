@@ -105,7 +105,9 @@ mint() {  # mint NAME EXPIRE: create the token, secret straight to a 600 file
       | python3 -c 'import json,sys; print(sys.argv[1] + "=" + json.load(sys.stdin)["value"], end="")' "$U!$1" \
       > "$f.new" || [ ! -s "$f.new" ]; then
         rm -f "$f.new"
-        echo "Creating token $U!$1 failed; no token file written." >&2
+        # The token may exist on PVE with its one-time secret lost: remove it.
+        pveum user token remove "$U" "$1" >/dev/null 2>&1 || true
+        echo "Creating token $U!$1 failed; no token file written, and no token left behind." >&2
         exit 1
     fi
     chmod 600 "$f.new" && mv -f "$f.new" "$f"

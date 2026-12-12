@@ -23,8 +23,8 @@
 #   - --ssh-key <file> installs a public key for root. There is no --password:
 #     pct takes it only on its command line, where the process list shows it.
 #     Set one afterwards with `pct exec <ctid> -- passwd` if needed.
-#   - Unprivileged containers get nesting=1 (as the web UI does), which current
-#     systemd needs; --features replaces it.
+#   - No features by default. Pass --features nesting=1 if a service inside
+#     needs it: it loosens isolation, so it is the user's choice.
 
 set -euo pipefail
 
@@ -109,8 +109,6 @@ fi
 FEAT_ARGS=()
 if [[ -n "$FEATURES" ]]; then
     FEAT_ARGS=(--features "$FEATURES")
-elif [[ "$UNPRIVILEGED" == 1 ]]; then
-    FEAT_ARGS=(--features nesting=1)
 fi
 
 PASS_ARGS=()

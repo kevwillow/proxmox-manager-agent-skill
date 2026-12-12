@@ -19,19 +19,20 @@ was seen to fail on the 1.6.0 code. Two API facts were checked on PVE 9.2.32
   that is a host path (`/dev/...`), as `restore_test.md` already did.
 - **`proximo-token-setup.sh`:** `WRITE_EXPIRE_HOURS=08` silently made a write token
   that never expired; spaces in `TEMPLATE_IDS` broke the pool add; a failed token
-  create left an empty token file. All fixed.
+  create left an empty token file, or a token on PVE whose secret was lost. All fixed.
 - **`iso-import.sh`:** mounts the stick read-only, finds `.ISO`, refuses to overwrite
   an ISO of the same name, handles a trailing `/` on the target, and cleans up after
   a failed mount.
 - **`add-nvme-storage.sh`:** checks the mount prefix and storage names (ext4 labels
   hold 16 bytes), asks for content types instead of always `images,rootdir`.
-- **`lxc-from-template.sh`:** no `--password` (it showed in the process list);
-  unprivileged containers get `nesting=1` as in the web UI. `proxmox-status.sh` uses
+- **`lxc-from-template.sh`:** no `--password` (it showed in the process list).
+  `proxmox-status.sh` uses
   the short host name for the node.
 - **SKILL.md:** the soft-blacklist rows for `vzdump --remove 0` and
   `qm snapshot --vmstate 0` were backwards; `pvesm remove --nostart` does not exist;
   `/cluster/resources --type ct` is refused; the root SSH key step had no input and
-  would answer a host-key prompt with the password; the firewall check accepted any
+  would answer a host-key prompt with the password (now the user checks the host
+  key's fingerprint before any password is sent); the firewall check accepted any
   rule from the subnet, and the "dead-man revert" it pointed to does not cover the
   firewall (a firewall revert is given); the cloud-init recipe replaced `local`'s
   content types instead of adding to them, and its template now uses an ID in the
@@ -40,7 +41,7 @@ was seen to fail on the 1.6.0 code. Two API facts were checked on PVE 9.2.32
   controls.
 - **References:** `pveum user token remove` (not `delete`); firewall group rules live
   at `/cluster/firewall/groups/<group>`; `pvecm addlink` and `corsync` do not exist;
-  `pvesr` job IDs are `<vmid>-<n>`; a single node needs no `pvecm create`;
+  `pvesr` job IDs are `<vmid>-<n>`, and it replicates ZFS only, not Ceph; a single node needs no `pvecm create`;
   `lvcreate -l` (not `-L`) takes a percentage; disk-creating commands are the user's
   as root, not `sudo -n`.
 
