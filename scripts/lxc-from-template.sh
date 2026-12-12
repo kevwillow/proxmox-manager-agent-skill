@@ -32,7 +32,7 @@ set -euo pipefail
 SUDO=""
 [[ $EUID -ne 0 ]] && SUDO="sudo -n"
 
-HOSTNAME=""
+CT_HOSTNAME=""
 TEMPLATE=""
 CTID=""
 MEMORY=1024
@@ -58,7 +58,7 @@ need() { [[ $# -ge 2 && -n "$2" ]] || { echo "ERROR: $1 needs a value" >&2; exit
 
 while [[ $# -gt 0 ]]; do
     case "$1" in
-        --hostname)    need "$@"; HOSTNAME="$2"; shift 2 ;;
+        --hostname)    need "$@"; CT_HOSTNAME="$2"; shift 2 ;;
         --template)    need "$@"; TEMPLATE="$2"; shift 2 ;;
         --ctid)        need "$@"; CTID="$2"; shift 2 ;;
         --memory)      need "$@"; MEMORY="$2"; shift 2 ;;
@@ -79,8 +79,11 @@ while [[ $# -gt 0 ]]; do
     esac
 done
 
-[[ -z "$HOSTNAME" ]] && { echo "ERROR: --hostname required" >&2; usage; }
+[[ -z "$CT_HOSTNAME" ]] && { echo "ERROR: --hostname required" >&2; usage; }
 [[ -z "$TEMPLATE" ]] && { echo "ERROR: --template required" >&2; usage; }
+for v in CTID MEMORY CORES DISK; do
+    [[ -z "${!v}" || "${!v}" =~ ^[1-9][0-9]*$ ]] || { echo "ERROR: ${v,,} must be a positive whole number, got '${!v}'" >&2; exit 1; }
+done
 
 # Pick next free CTID if not specified
 if [[ -z "$CTID" ]]; then
@@ -116,9 +119,9 @@ if [[ -n "$SSH_KEY" ]]; then
     PASS_ARGS+=(--ssh-public-keys "$SSH_KEY")
 fi
 
-echo "Creating CT ${CTID} (${HOSTNAME}) from ${TEMPLATE}..."
+echo "Creating CT ${CTID} (${CT_HOSTNAME}) from ${TEMPLATE}..."
 $SUDO pct create "$CTID" "${TPL_STORAGE}:vztmpl/${TEMPLATE}" \
-    --hostname "$HOSTNAME" \
+    --hostname "$CT_HOSTNAME" \
     --memory "$MEMORY" \
     --cores "$CORES" \
     --net0 "$NET0" \

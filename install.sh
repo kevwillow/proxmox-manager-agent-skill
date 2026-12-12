@@ -161,6 +161,12 @@ do_install() {
         return 1
     fi
 
+    # Without --agent, install only for agents this machine has.
+    if [[ $EXPLICIT_AGENTS -eq 0 && "$agent" != "openclaw" && ! -d "${target%/skills/*}" ]]; then
+        echo "[$agent] ${target%/skills/*} not found. Skipped (pass --agent $agent to install anyway)."
+        return 0
+    fi
+
     echo "[$agent] Installing to $target ..."
     # Build the new copy beside the old one, then swap, so files removed
     # upstream don't linger and a failed copy leaves the old install intact.

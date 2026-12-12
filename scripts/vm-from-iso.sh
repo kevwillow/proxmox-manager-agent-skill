@@ -62,6 +62,9 @@ done
 
 [[ -z "$NAME" ]] && { echo "ERROR: --name required" >&2; usage; }
 [[ -z "$ISO"  ]] && { echo "ERROR: --iso required" >&2; usage; }
+for v in VMID MEMORY CORES DISK; do
+    [[ -z "${!v}" || "${!v}" =~ ^[1-9][0-9]*$ ]] || { echo "ERROR: ${v,,} must be a positive whole number, got '${!v}'" >&2; exit 1; }
+done
 
 # Pick next free VMID if not specified
 if [[ -z "$VMID" ]]; then

@@ -139,6 +139,11 @@ for NAME in "${PVE_STORAGE_NAMES[@]}"; do
         echo "ERROR: '$NAME' must be 2-16 characters: lowercase letters, digits, . _ -, starting with a letter"
         exit 1
     fi
+    # Check now, before anything is written, so a taken name can't fail pvesm add at the end.
+    if ! awk -v n="$NAME" '$1 ~ /:$/ && $2 == n {f=1} END {exit f}' /etc/pve/storage.cfg; then
+        echo "ERROR: storage '$NAME' already exists in, or can't be checked against, /etc/pve/storage.cfg. Pick another name."
+        exit 1
+    fi
 done
 
 read -r -p "Content types for the storage [images,rootdir] (add iso, backup, vztmpl as needed): " CONTENT

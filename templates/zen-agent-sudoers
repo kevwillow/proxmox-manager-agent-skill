@@ -4,6 +4,17 @@
 # Each line is one allowed command pattern. Anything NOT in this list
 # is denied by sudo at runtime, with an audit log entry.
 #
+# THIS IS NOT A SECURITY BOUNDARY. Several patterns below give full root
+# to anyone who can run them, for example:
+#   find * -exec ...            runs any command as root
+#   ip netns exec ...           runs any command as root
+#   mount *                     can bind-mount over /etc
+#   qemu-img *                  can write any file
+#   qm * / pct *                pct exec, hookscripts and similar run code as root
+# Treat this account as root-equivalent. The list stops honest mistakes
+# and leaves an audit trail; it does not contain a hostile agent.
+# For real containment use a pool-scoped API token (Mode A-narrow in SKILL.md).
+#
 # IMPORTANT: validate before installing:
 #   visudo -c -f /etc/sudoers.d/zen-agent
 #

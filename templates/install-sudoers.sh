@@ -51,9 +51,7 @@ else
 fi
 
 # 3. Install
-cp "$SUDOERS_SRC" "$SUDOERS_DST"
-chmod 0440 "$SUDOERS_DST"
-chown root:root "$SUDOERS_DST"
+install -m 0440 -o root -g root "$SUDOERS_SRC" "$SUDOERS_DST"
 echo "Installed: $SUDOERS_DST (0440, root:root)"
 
 # 4. Final validate of the installed file

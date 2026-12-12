@@ -109,7 +109,7 @@ echo "Total: ${TOTAL_HUMAN} across ${#ISO_FILES[@]} files"
 
 ISO_DIR="$TARGET_MOUNT/template/iso"
 
-AVAIL_BYTES=$(df -B1 "$TARGET_MOUNT" | tail -1 | awk '{print $4}')
+AVAIL_BYTES=$(df -P -B1 "$TARGET_MOUNT" | tail -1 | awk '{print $4}')
 AVAIL_HUMAN=$(numfmt --to=iec --suffix=B "$AVAIL_BYTES")
 echo "Available on $TARGET_MOUNT: $AVAIL_HUMAN"
 

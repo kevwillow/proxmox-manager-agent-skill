@@ -45,6 +45,26 @@ was seen to fail on the 1.6.0 code. Two API facts were checked on PVE 9.2.32
   `lvcreate -l` (not `-L`) takes a percentage; disk-creating commands are the user's
   as root, not `sudo -n`.
 
+Second pass, from two more cold reviews of 1.6.0:
+
+- **`templates/zen-agent-sudoers`:** the header no longer implies the list contains
+  the agent. It names the rules that give root (`find -exec`, `ip netns exec`,
+  `mount`, `qemu-img`, `pct exec` and hookscripts) and points to Mode A-narrow for
+  real containment. The rules themselves are unchanged.
+- **`templates/install-sudoers.sh`:** installs the file with `install -m 0440 -o root
+  -g root`, so it is never in place with the wrong mode or owner.
+- **`install.sh`:** a run without `--agent` installs only for agents whose home
+  folder exists (`~/.hermes`, `~/.codex`, ...), instead of creating folders for
+  agents the machine doesn't have. `--agent NAME` still installs regardless.
+- **`scripts/add-nvme-storage.sh`:** a storage name already in
+  `/etc/pve/storage.cfg` is refused at the prompt, before anything is partitioned
+  or written to `/etc/fstab`.
+- **`scripts/vm-from-iso.sh`, `scripts/lxc-from-template.sh`:** the VMID/CTID,
+  memory, cores and disk size must be positive whole numbers.
+  `lxc-from-template.sh` no longer overwrites bash's `HOSTNAME` variable.
+- **`scripts/iso-import.sh`:** the free-space check uses `df -P`, so a long device
+  name can't wrap the line and shift the columns.
+
 ## 1.6.0 (2026-11-25)
 
 Measured on PVE 9.2.2 with Proximo 0.56.0, and re-run on PVE 9.2.32 and 8.4.21.

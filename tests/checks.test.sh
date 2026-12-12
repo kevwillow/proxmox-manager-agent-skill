@@ -33,7 +33,8 @@ doc() { { echo "HOME='$T'"; echo "$3"; block "$1" "$2"; } >"$T/doc"; run "$T/doc
 
 ## The disk script must never offer to wipe the boot drive.
 sed -e 's/\[\[ \$EUID -ne 0 \]\]/false/' -e 's/\[\[ ! -b "\$TARGET_DRIVE" \]\]/false/' \
-  -e "s#/etc/fstab#$T/fstab#g" "$R/scripts/add-nvme-storage.sh" >"$T/add.sh"
+  -e "s#/etc/fstab#$T/fstab#g" -e "s#/etc/pve/storage.cfg#$T/storage.cfg#g" \
+  "$R/scripts/add-nvme-storage.sh" >"$T/add.sh"
 disks() {
   fresh
   stub lsblk 'case "$*" in
@@ -88,6 +89,7 @@ stub umount "rm -f $T/up"'
 partition_run() {
   disks; eval "$MOUNTS"
   echo '# original' >"$T/fstab"; : >"$T/up"
+  [[ -n "${CFG-}" ]] || printf 'dir: local\n\tpath /var/lib/vz\n' >"$T/storage.cfg"
   stub blkid "$2"; stub mount "$1"
   stub pvesm 'echo "pvesm $*" >>"$LOG"'
   printf "BOOTSERIAL\n/dev/zznew\nyes\n$3\n/mnt/zz\n$4\n$5\n\n\n" | PATH="$T/bin:$PATH" bash "$T/add.sh" >"$T/out" 2>&1
@@ -96,6 +98,9 @@ partition_run 'exit 0' 'echo 1111-2222' 1 store
 check "disk: a broken fstab line is not 'verified'" "$(said 'mounts verified')" 0
 check "disk: a broken fstab line is not registered" "$(logged '^pvesm add')" 0
 check "disk: a broken fstab line is taken out again" "$(grep -c UUID "$T/fstab")" 0
+printf 'dir: local\n\tpath /var/lib/vz\n\ndir: store\n\tpath /mnt/zz1\n' >"$T/storage.cfg"
+CFG=1 partition_run 'exit 0' 'echo 1111-2222' 1 store
+check "disk: a storage name already in use is refused before fstab is touched" "$(said "storage 'store' already exists")$(grep -c UUID "$T/fstab")$(logged '^mkfs')" 100
 partition_run 'exit 0' 'echo 1111-2222' 1 store
 check "disk: a name without a digit gets no 'p'" "$(said 'mkfs.ext4 -L store /dev/zznew1$')" 1
 partition_run 'exit 0' 'case "$*" in *2) exit 2;; esac; echo 1111-2222' 2 'one two'
@@ -259,7 +264,7 @@ check "iso: same size, different bytes is not verified" "$(nonzero $rc)" yes
 check "iso: that test reached the copy" "$([[ -e $T/dst/template/iso/a.iso ]] && echo yes)" yes
 
 fresh
-stub visudo 'exit 0'; stub chown 'exit 0'; stub id 'exit 0'
+stub visudo 'exit 0'; stub install 'cp "${@: -2:1}" "${@: -1}"'; stub id 'exit 0'
 stub sudo 'case "$*" in *"qm list"*) exit 1;; esac; exit 0'
 sed -e "s#/etc/sudoers.d/zen-agent#$T/sudoers#g" -e "s#^SUDOERS_SRC=.*#SUDOERS_SRC=$R/templates/zen-agent-sudoers#" \
   "$R/templates/install-sudoers.sh" >"$T/sudoers.sh"
@@ -268,10 +273,11 @@ check "sudoers: rules listed but qm denied is non-zero" "$(nonzero $rc)" yes
 
 ## install.sh, into a throwaway home (one with a quote in its name).
 inst() { H="$T/ho'me"; HOME=$H bash "$R/install.sh" "$@" >"$T/out" 2>&1; }
-rm -rf "$T/ho'me"; mkdir -p "$T/ho'me/.openclaw"; echo '{"workspace":"/nonexistent"}' >"$T/ho'me/.openclaw/openclaw.json"
+rm -rf "$T/ho'me"; mkdir -p "$T/ho'me/.openclaw" "$T/ho'me/.claude" "$T/ho'me/.cursor"; echo '{"workspace":"/nonexistent"}' >"$T/ho'me/.openclaw/openclaw.json"
 inst; rc=$?
 check "install: default run without OpenClaw exits zero" "$rc" 0
 check "install: cursor, last in the list, is installed" "$([[ -f "$T/ho'me/.cursor/skills/proxmox-manager-agent/SKILL.md" ]] && echo yes)" yes
+check "install: an agent this machine lacks is skipped, not created" "$(said '\[hermes\].*Skipped')$([[ -e "$T/ho'me/.hermes" ]] && echo made)" 1
 check "install: OpenClaw is skipped, not created" "$(said '\[openclaw\] Skipped')$([[ -e "$T/ho'me/.openclaw/workspace" ]] && echo made)" 1
 echo old >"$T/ho'me/.claude/skills/proxmox-manager-agent/scripts/removed-upstream.sh"
 inst --agent claude
@@ -532,7 +538,7 @@ for g in '100 qm set 100 --boot order=scsi0' '103 --ide3 iso:iso/virtio-win'; do
 done
 
 fresh
-stub visudo 'exit 0'; stub chown 'exit 0'; stub id 'exit 0'
+stub visudo 'exit 0'; stub install 'cp "${@: -2:1}" "${@: -1}"'; stub id 'exit 0'
 stub sudo 'case "$*" in *" -l") for i in $(seq 35); do echo rule; /bin/sleep 0.01; done;; esac; exit 0'
 sed "s#$T/sudoers#$T/sudoers-long#g" "$T/sudoers.sh" >"$T/long.sh"   # its own destination file
 run "$T/long.sh"; rc=$?
