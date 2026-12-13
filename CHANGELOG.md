@@ -1,5 +1,41 @@
 # Changelog
 
+## Unreleased
+
+- **Tests stop when `mktemp` fails.** `tests/checks.test.sh` and
+  `tests/pve-api.test.sh` used `mktemp`'s output unchecked, so a failed
+  `mktemp` made `$T/bin` into `/bin` and the stubs were written and removed
+  there. Both now exit 1 and run nothing.
+
+- **Two new runbooks.**
+  - `runbooks/redteam_lab.md`: clone an attack box and targets onto a
+    bridge with no ports and no host address, re-point every NIC before the
+    first start, snapshot them `clean`, then reset or tear down. Tested on
+    nested PVE 9.3.1 and PVE 8.4.21 hosts: 25 of 25 scripted on each, including proof from inside
+    the attack box that it reaches its target but not the host, even with an
+    address in the host's own subnet; and 7 of 7 with an AI agent following
+    it unaided.
+  - `runbooks/load_watch.md` (read-only): baseline and peak for a guest and
+    its node while the operator runs a load, with PVE 9's pressure fields and
+    the tasks that could skew it. Tested on PVE 9.2.32: 16 of 16 scripted
+    (a 4-minute load on every vCPU showed as a guest cpu peak of 1.0) and 7
+    of 7 with an AI agent. On PVE 8.4.21 the node status has no
+    `memory.available`, so the stop rule reads memory as total minus used
+    (the same number PVE 9 calls available); 15 of 15 scripted there, with
+    no pressure fields, as the runbook expects.
+  Both pass Proximo 0.58.0's own runbook check, at 1,800 characters or under,
+  and had a cross-model claim check (Codex): three fixes came from it.
+
+- **Runbooks match Proximo 0.58.0.** Proximo 0.58.0 hands every answer whole,
+  so the lines that handled a cut answer are gone (the "cut" stops, the
+  per-guest fallback reads, and the warning against reading a guest's address
+  list). The eleven are now the same text as Proximo's own
+  `packaging/runbooks` at v0.58.0. Live-tested on PVE 9.2.32 through Proximo
+  0.58.0: 51 of 52. The 52nd was the test's own case expecting a cut
+  snapshot list; on 0.58.0 all 61 snapshots came back whole and the runbook
+  went on, which is now what that case checks. Use Proximo 0.58.0
+  or later with them; on 0.57.x keep 1.6.3's copies.
+
 ## 1.6.3 (2026-12-13)
 
 From a Codex cold review, each item checked against the code first:

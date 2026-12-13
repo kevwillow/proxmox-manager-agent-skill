@@ -4,7 +4,7 @@
 # Run: bash tests/checks.test.sh   (optional arg: another copy of the repo to test)
 # shellcheck disable=SC2016  # the stand-ins are single-quoted on purpose
 R=$(cd "${1:-$(dirname "$0")/..}" && pwd) || exit 1
-T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
+T=$(mktemp -d) && [ -d "$T" ] || { echo "mktemp failed: no temp folder, nothing run"; exit 1; }; trap 'rm -rf "$T"' EXIT
 mkdir -p "$T/.ssh" "$T/.config/pve"; echo 'ssh-ed25519 AAAA k' >"$T/.ssh/id_ed25519.pub"
 mkdir "$T/bin"
 export LOG=$T/log
@@ -723,7 +723,16 @@ check "runbook: snapshot name is unique" "$(grep -c 'unique new' "$R/runbooks/sn
 check "runbooks: the dev VM one is listed" "$(grep -c 'runbooks/clone_dev_vm.md' "$R/SKILL.md" | head -1)" 2
 check "runbook: dev VM identity is re-read before delete" "$(grep -c "re-read step 3's fields: stop unless unchanged" "$R/runbooks/clone_dev_vm.md")" 1
 check "runbook: dev VM never reads the cut address list" "$(grep -c 'network-get-interfaces' "$R/runbooks/clone_dev_vm.md")" 0
-check "runbook: dev VM tells the agent not to read the address list" "$(grep -c 'Never read its address list' "$R/runbooks/clone_dev_vm.md")" 1
+# Proximo 0.58.0 hands answers whole, so the 0.57 "never read its address list" line is gone; the DHCP route stays
+check "runbook: dev VM has the operator match net0's MAC to a DHCP lease" "$(grep -c "With DHCP the operator matches net0's MAC to a lease" "$R/runbooks/clone_dev_vm.md")" 1
+check "runbook: red-team lab refuses a bridge with a port, host address or gateway" "$(grep -c 'stop unless type bridge, active 1, and no bridge_ports, address, cidr, address6, cidr6, gateway or gateway6' "$R/runbooks/redteam_lab.md")" 1
+check "runbook: red-team lab re-points every NIC before any start" "$(grep -c 'a netN off {iface}: stop, never start' "$R/runbooks/redteam_lab.md")" 1
+check "runbook: red-team lab reads containers through lxc" "$(grep -c '(lxc: container)' "$R/runbooks/redteam_lab.md")" 1
+check "runbook: load watch never stops the load itself" "$(grep -c 'Never stop it yourself' "$R/runbooks/load_watch.md")" 1
+check "runbook: load watch counts a missing value as unread, never zero" "$(grep -c 'a missing value is unread, never zero' "$R/runbooks/load_watch.md")" 1
+# PVE 8 node status has no memory.available (measured 8.4.21); total minus used is the same number on PVE 9 and near it on 8
+check "runbook: load watch reads free memory as total minus used, which PVE 8 and 9 both give" "$(grep -c 'memory total minus used drops under 5% of total' "$R/runbooks/load_watch.md")" 1
+check "runbook: load watch names tasks already running at the start" "$(grep -c 'tasks with source=active' "$R/runbooks/load_watch.md")" 1
 check "runbook: dev VM reports net0's MAC for DHCP" "$(grep -c "address (or net0's MAC)" "$R/runbooks/clone_dev_vm.md")" 1
 check "runbooks: the container restore one is listed" "$(grep -c 'runbooks/ct_restore_test.md' "$R/SKILL.md" | head -1)" 2
 check "runbooks: the backup coverage one is listed" "$(grep -c 'runbooks/backup_coverage.md' "$R/SKILL.md" | head -1)" 2

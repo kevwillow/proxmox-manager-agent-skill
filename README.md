@@ -331,6 +331,8 @@ proxmox-manager-agent-skill/
 │   ├── clone_dev_vm.md         Build a dev VM from a cloud-init template
 │   ├── ct_restore_test.md      Prove a container backup by restoring a copy
 │   ├── decommission_guest.md   Remove a guest for good
+│   ├── load_watch.md           Watch a guest and its node under load (read-only)
+│   ├── redteam_lab.md          Build a sealed red-team lab from templates
 │   ├── restore_test.md         Prove a VM backup by restoring a copy
 │   ├── snapshot_change.md      Change a VM with a snapshot to fall back on
 │   ├── snapshot_hygiene.md     Find old and leftover snapshots
