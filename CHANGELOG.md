@@ -76,7 +76,8 @@ Third pass, from Opus and Sonnet reviews (cold and warm) of the merged fixes:
 
 - **`install.sh`:** OpenClaw's workspace was never read from its config: the
   Python's `'workspace'` closed the shell's single quotes (a regression in this
-  release). `--agent all` now skips agents the machine lacks, like no `--agent`, and
+  release); on Windows the detected path also kept a stray carriage return, found
+  by the Windows CI. `--agent all` now skips agents the machine lacks, like no `--agent`, and
   `--list` says which ones a default run skips. Finding no agent at all is an error,
   not "Done". A run killed mid-install rolls back: the staging and old copies are
   hidden dot folders, and a trap puts the old copy back, so no second copy of the

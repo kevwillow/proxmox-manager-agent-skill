@@ -66,7 +66,7 @@ try:
         cfg = json.load(f)
     ws = find_ws(cfg)
     if ws:
-        print(ws)
+        print(ws, end="")   # no newline: on Windows print ends lines in CRLF
 except Exception:
     pass
 ' "$HOME/.openclaw/openclaw.json" 2>/dev/null) || detected=""
