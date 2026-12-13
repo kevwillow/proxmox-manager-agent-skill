@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **Tests stop when `mktemp` fails.** `tests/checks.test.sh` and
+  `tests/pve-api.test.sh` used `mktemp`'s output unchecked, so a failed
+  `mktemp` made `$T/bin` into `/bin` and the stubs were written and removed
+  there. Both now exit 1 and run nothing.
+
 - **Two new runbooks.**
   - `runbooks/redteam_lab.md`: clone an attack box and targets onto a
     bridge with no ports and no host address, re-point every NIC before the

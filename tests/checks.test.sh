@@ -4,7 +4,7 @@
 # Run: bash tests/checks.test.sh   (optional arg: another copy of the repo to test)
 # shellcheck disable=SC2016  # the stand-ins are single-quoted on purpose
 R=$(cd "${1:-$(dirname "$0")/..}" && pwd) || exit 1
-T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
+T=$(mktemp -d) && [ -d "$T" ] || { echo "mktemp failed: no temp folder, nothing run"; exit 1; }; trap 'rm -rf "$T"' EXIT
 mkdir -p "$T/.ssh" "$T/.config/pve"; echo 'ssh-ed25519 AAAA k' >"$T/.ssh/id_ed25519.pub"
 mkdir "$T/bin"
 export LOG=$T/log

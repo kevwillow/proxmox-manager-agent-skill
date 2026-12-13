@@ -4,7 +4,7 @@
 # shellcheck source=scripts/pve-api.sh
 source "${1:-$(dirname "$0")/../scripts/pve-api.sh}"
 sleep() { SECONDS=$((SECONDS + $1)); }   # a wait costs no real time
-ERR=$(mktemp); CFG=$(mktemp); PUTS=$(mktemp); trap 'rm -f "$ERR" "$CFG" "$PUTS"' EXIT
+ERR=$(mktemp) && CFG=$(mktemp) && PUTS=$(mktemp) || { echo "mktemp failed: nothing run"; exit 1; }; trap 'rm -f "$ERR" "$CFG" "$PUTS"' EXIT
 fail=0
 check() { if [[ "$2" == "$3" ]]; then echo "PASS $1"; else echo "FAIL $1: got [$2] want [$3]"; fail=1; fi; }
 UPID='UPID:node1:000B8980:012A8B34:6AC6FC30:qmclone:9002:a@pve!t:'
@@ -139,7 +139,7 @@ check "isolate: storage-backed disks are fine" "$(isolate)" 0
 # The real pve_api: no connection without a host, a pin and a token; a bare token gets its prefix.
 (
   source "${1:-$(dirname "$0")/../scripts/pve-api.sh}"
-  D=$(mktemp -d); trap 'rm -rf "$D"' EXIT
+  D=$(mktemp -d) && [ -d "$D" ] || { echo "mktemp failed: nothing run"; exit 1; }; trap 'rm -rf "$D"' EXIT
   curl() { local a h=; for a; do [[ $a == @* ]] && h=$(cat "${a#@}"); done; echo "curl $h|$*" >>"$D/calls"; }
   printf 'sha256//abc' >"$D/pin"; printf 'a@pve!t=s' >"$D/tok"
   PVE_HOST=h PVE_PIN_FILE=$D/pin PVE_TOKEN_FILE=$D/tok pve_api GET /x
