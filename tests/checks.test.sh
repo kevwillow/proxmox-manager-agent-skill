@@ -725,6 +725,12 @@ check "runbook: dev VM identity is re-read before delete" "$(grep -c "re-read st
 check "runbook: dev VM never reads the cut address list" "$(grep -c 'network-get-interfaces' "$R/runbooks/clone_dev_vm.md")" 0
 # Proximo 0.58.0 hands answers whole, so the 0.57 "never read its address list" line is gone; the DHCP route stays
 check "runbook: dev VM has the operator match net0's MAC to a DHCP lease" "$(grep -c "With DHCP the operator matches net0's MAC to a lease" "$R/runbooks/clone_dev_vm.md")" 1
+check "runbook: red-team lab refuses a bridge with a port, host address or gateway" "$(grep -c 'stop unless type bridge, active 1, and no bridge_ports, address, cidr, address6, cidr6, gateway or gateway6' "$R/runbooks/redteam_lab.md")" 1
+check "runbook: red-team lab re-points every NIC before any start" "$(grep -c 'a netN off {iface}: stop, never start' "$R/runbooks/redteam_lab.md")" 1
+check "runbook: red-team lab reads containers through lxc" "$(grep -c '(lxc: container)' "$R/runbooks/redteam_lab.md")" 1
+check "runbook: load watch never stops the load itself" "$(grep -c 'Never stop it yourself' "$R/runbooks/load_watch.md")" 1
+check "runbook: load watch counts a missing value as unread, never zero" "$(grep -c 'a missing value is unread, never zero' "$R/runbooks/load_watch.md")" 1
+check "runbook: load watch names tasks already running at the start" "$(grep -c 'tasks with source=active' "$R/runbooks/load_watch.md")" 1
 check "runbook: dev VM reports net0's MAC for DHCP" "$(grep -c "address (or net0's MAC)" "$R/runbooks/clone_dev_vm.md")" 1
 check "runbooks: the container restore one is listed" "$(grep -c 'runbooks/ct_restore_test.md' "$R/SKILL.md" | head -1)" 2
 check "runbooks: the backup coverage one is listed" "$(grep -c 'runbooks/backup_coverage.md' "$R/SKILL.md" | head -1)" 2

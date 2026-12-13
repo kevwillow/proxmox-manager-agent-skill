@@ -63,7 +63,9 @@ get updates, `runbooks/update_check.md`. Read-only checks: backups that failed
 or warned, `runbooks/backup_failures.md`; storage nearly full or overcommitted,
 `runbooks/storage_capacity.md`; certificate expiry, `runbooks/cert_expiry.md`.
 To find and delete old or leftover snapshots, `runbooks/snapshot_hygiene.md`;
-to remove a guest for good, `runbooks/decommission_guest.md`.
+to remove a guest for good, `runbooks/decommission_guest.md`. For a red-team
+lab sealed on a bridge with no way out, `runbooks/redteam_lab.md`; to watch a
+guest and its node during a load test (read-only), `runbooks/load_watch.md`.
 
 ## When to Use
 
@@ -1435,6 +1437,10 @@ Stop and tell the user before a write would push the pool past about 80%.
   `proximo_` ones; deletes only the ones the operator picks.
 - `runbooks/decommission_guest.md` — remove a guest for good: identity,
   protection, a backup to keep, its HA entry and jobs, then delete with purge.
+- `runbooks/redteam_lab.md` — clone an attack box and targets onto a bridge
+  with no ports and no host address, snapshot them clean, reset or tear down.
+- `runbooks/load_watch.md` — read-only: baseline and peak for a guest and its
+  node while the operator runs a load, and what looks short.
 - `references/cluster.md` — joining nodes to a cluster, quorum,
   HA setup, fencing.
 
