@@ -37,6 +37,21 @@ server makes the API calls, the skill supplies the rules and the pitfalls.
 Proximo with a read-only token and a pool-scoped write token
 (`templates/proximo-token-setup.sh`), and lists what was measured through it.
 
+## What's new in 1.6.1
+
+Fixes from cold reviews by eight models, then Opus and Sonnet reviews of those
+fixes. Full list in `CHANGELOG.md`.
+
+- **Changed:** `lxc-from-template.sh` has no `--password` (it showed in the
+  process list); use `--ssh-key`. `./install.sh` with no `--agent` installs
+  only for agents whose folder exists, and exits non-zero if it finds none.
+- **Safety:** `pve_api` refuses to connect without a host, a `sha256//` pin and
+  a token. `proximo-token-setup.sh` can no longer remove a token in use after a
+  transient error. `pve_isolate_copy` refuses host disks and host CD drives.
+- **Docs:** the sudoers template now says plainly that it is not a security
+  boundary; wrong commands in `SKILL.md` and the references are corrected.
+- **CI:** shellcheck and both test suites on Linux, both suites on Windows.
+
 ## What's new in 1.6.0
 
 - **Safety fix: the restore test could put a copy on the network.** It
