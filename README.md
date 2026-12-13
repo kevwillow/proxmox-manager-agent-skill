@@ -37,6 +37,17 @@ server makes the API calls, the skill supplies the rules and the pitfalls.
 Proximo with a read-only token and a pool-scoped write token
 (`templates/proximo-token-setup.sh`), and lists what was measured through it.
 
+## What's new in 1.6.2
+
+Fixes from an audit of 1.6.1. Full list in `CHANGELOG.md`.
+
+- **Safety:** `vm-from-iso.sh` and `lxc-from-template.sh` take only plain names
+  and addresses for bridge, storage, ISO, template, IP and gateway, so a value
+  like `vmbr0,firewall=0` can no longer add an option. `iso-import.sh` copies
+  regular files only, never symlinks from the stick.
+- `add-nvme-storage.sh` refuses the same storage name twice.
+- Scripts are staged in a fresh `mktemp -d` folder, not a fixed `/tmp` name.
+
 ## What's new in 1.6.1
 
 Fixes from cold reviews by eight models, then Opus and Sonnet reviews of those

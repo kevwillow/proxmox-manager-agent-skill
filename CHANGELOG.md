@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.6.2 (2026-12-13)
 
 From an audit of 1.6.1, each item checked against the code first:
 
