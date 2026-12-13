@@ -730,6 +730,8 @@ check "runbook: red-team lab re-points every NIC before any start" "$(grep -c 'a
 check "runbook: red-team lab reads containers through lxc" "$(grep -c '(lxc: container)' "$R/runbooks/redteam_lab.md")" 1
 check "runbook: load watch never stops the load itself" "$(grep -c 'Never stop it yourself' "$R/runbooks/load_watch.md")" 1
 check "runbook: load watch counts a missing value as unread, never zero" "$(grep -c 'a missing value is unread, never zero' "$R/runbooks/load_watch.md")" 1
+# PVE 8 node status has no memory.available (measured 8.4.21); total minus used is the same number on PVE 9 and near it on 8
+check "runbook: load watch reads free memory as total minus used, which PVE 8 and 9 both give" "$(grep -c 'memory total minus used drops under 5% of total' "$R/runbooks/load_watch.md")" 1
 check "runbook: load watch names tasks already running at the start" "$(grep -c 'tasks with source=active' "$R/runbooks/load_watch.md")" 1
 check "runbook: dev VM reports net0's MAC for DHCP" "$(grep -c "address (or net0's MAC)" "$R/runbooks/clone_dev_vm.md")" 1
 check "runbooks: the container restore one is listed" "$(grep -c 'runbooks/ct_restore_test.md' "$R/SKILL.md" | head -1)" 2

@@ -5,8 +5,8 @@
 - **Two new runbooks.**
   - `runbooks/redteam_lab.md`: clone an attack box and targets onto a
     bridge with no ports and no host address, re-point every NIC before the
-    first start, snapshot them `clean`, then reset or tear down. Tested on a
-    nested PVE 9.3.1 host: 25 of 25 scripted, including proof from inside
+    first start, snapshot them `clean`, then reset or tear down. Tested on
+    nested PVE 9.3.1 and PVE 8.4.21 hosts: 25 of 25 scripted on each, including proof from inside
     the attack box that it reaches its target but not the host, even with an
     address in the host's own subnet; and 7 of 7 with an AI agent following
     it unaided.
@@ -14,7 +14,10 @@
     its node while the operator runs a load, with PVE 9's pressure fields and
     the tasks that could skew it. Tested on PVE 9.2.32: 16 of 16 scripted
     (a 4-minute load on every vCPU showed as a guest cpu peak of 1.0) and 7
-    of 7 with an AI agent.
+    of 7 with an AI agent. On PVE 8.4.21 the node status has no
+    `memory.available`, so the stop rule reads memory as total minus used
+    (the same number PVE 9 calls available); 15 of 15 scripted there, with
+    no pressure fields, as the runbook expects.
   Both pass Proximo 0.58.0's own runbook check, at 1,800 characters or under,
   and had a cross-model claim check (Codex): three fixes came from it.
 
