@@ -96,8 +96,9 @@ echo "   ssh -o IdentitiesOnly=yes -i ~/.ssh/<agent>-<host> $AGENT_USER@<host> '
 echo
 echo "3. Install the sshd Match block:"
 echo "   C=/etc/ssh/sshd_config.d/99-zen-agent-sshd.conf"
-echo "   test ! -e \$C && install -m 644 $(cd "$(dirname "$0")" && pwd)/99-zen-agent-sshd.conf \$C &&"
-echo "     { sshd -t && systemctl reload ssh || { rm -f \$C; echo 'sshd -t failed; removed'; }; }"
+echo "   if test -e \$C; then echo \"\$C already exists: compare it with the template by hand\"; else"
+echo "     install -m 644 '$(cd "$(dirname "$0")" && pwd)/99-zen-agent-sshd.conf' \$C &&"
+echo "     { sshd -t || { rm -f \$C; echo 'sshd -t failed; removed'; false; }; } && systemctl reload ssh; fi"
 echo
 echo "4. Verify the audit trail (PVE 9 has no /var/log/auth.log; it logs to the journal):"
 echo "   journalctl _COMM=sudo -n 20      # every sudo command"

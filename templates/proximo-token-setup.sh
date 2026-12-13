@@ -87,9 +87,23 @@ m = [x["id"] for x in json.load(sys.stdin)[0]["members"]]
 if m: print("NOTE: pool agent already holds", ", ".join(m), "- the write token will control all of them.")'
 
 mint() {  # mint NAME EXPIRE: create the token, secret straight to a 600 file
-    if id_ok "/access/users/$U/token/$1"; then
+    # Decide from the token list, not from a failed read: a read that fails for
+    # another reason (pmxcfs, quorum) must not look like "absent", or the clean-up
+    # below would remove a token Proximo is using.
+    local list privsep have=0
+    list=$(pvesh get "/access/users/$U/token" --output-format json) \
+      || { echo "Cannot list the tokens of $U; nothing created." >&2; exit 1; }
+    # Prints the token's privsep and exits 0 if it exists; exits 1 if not.
+    privsep=$(python3 -c 'import json,sys
+t = [t for t in json.load(sys.stdin) if t.get("tokenid") == sys.argv[1]]
+print(t[0].get("privsep", 1)) if t else sys.exit(1)' "$1" <<<"$list") || have=$?
+    case $have in
+        0|1) ;;
+        *) echo "Cannot read the token list of $U; nothing created." >&2; exit 1 ;;
+    esac
+    if [ "$have" = 0 ]; then
         # A privsep=0 token has ALL the user's rights: a "read" token like that could write.
-        if [ "$(pvesh get "/access/users/$U/token/$1" --output-format json | python3 -c 'import json,sys; print(json.load(sys.stdin).get("privsep", 1))')" != 1 ]; then
+        if [ "$privsep" != 1 ]; then
             echo "Token $U!$1 exists with privsep=0; remove it (pveum user token remove $U $1) and re-run." >&2
             exit 1
         fi
@@ -105,7 +119,8 @@ mint() {  # mint NAME EXPIRE: create the token, secret straight to a 600 file
       | python3 -c 'import json,sys; print(sys.argv[1] + "=" + json.load(sys.stdin)["value"], end="")' "$U!$1" \
       > "$f.new" || [ ! -s "$f.new" ]; then
         rm -f "$f.new"
-        # The token may exist on PVE with its one-time secret lost: remove it.
+        # It was not there before this create, so any token of this name is the
+        # one just made, with its one-time secret lost: remove it.
         pveum user token remove "$U" "$1" >/dev/null 2>&1 || true
         echo "Creating token $U!$1 failed; no token file written, and no token left behind." >&2
         exit 1

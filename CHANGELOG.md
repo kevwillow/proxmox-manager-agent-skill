@@ -3,8 +3,11 @@
 ## Unreleased
 
 Fixes from six blind reviews (2026-12-12). Each finding was checked against the code
-before it was fixed; the offline suites cover every script change, and each new test
-was seen to fail on the 1.6.0 code. Two API facts were checked on PVE 9.2.32
+before it was fixed, and each new test was seen to fail on the code before its fix.
+Not every change has a test: the read-only mount, `.ISO` matching, trailing-`/` strip,
+failed-mount clean-up, same-name check on the stick and `df -P` in `iso-import.sh`, `hostname -s` in
+`proxmox-status.sh`, and the sshd hint in `install-sudoers.sh` have none, and the
+Windows `jq -b` shim is exercised only by the Windows CI job. Two API facts were checked on PVE 9.2.32
 (`type=ct` is refused with 400; a task log reports its `total`).
 
 - **`install.sh`:** a default run no longer aborts on a missing OpenClaw workspace
@@ -68,6 +71,30 @@ Second pass, from two more cold reviews of 1.6.0:
   `jq -b`, so `-r` output has no stray carriage returns. Found by the new Windows CI.
 - **CI:** `.github/workflows/ci.yml` runs shellcheck and both test suites on Linux,
   and both test suites under Git Bash on Windows.
+
+Third pass, from Opus and Sonnet reviews (cold and warm) of the merged fixes:
+
+- **`install.sh`:** OpenClaw's workspace was never read from its config: the
+  Python's `'workspace'` closed the shell's single quotes (a regression in this
+  release). On Windows it also handed a native Python a Unix-style path it can't
+  open, and kept a stray carriage return; both found by the Windows CI. `--agent all` now skips agents the machine lacks, like no `--agent`, and
+  `--list` says which ones a default run skips. Finding no agent at all is an error,
+  not "Done". A run killed mid-install rolls back: the staging and old copies are
+  hidden dot folders, and a trap puts the old copy back, so no second copy of the
+  skill is left for an agent to load. `--uninstall` clears any such leftovers.
+- **`proximo-token-setup.sh`:** whether a token exists is decided from the user's
+  token list. Before, any failed read counted as "absent", so a brief pmxcfs error
+  on a re-run could lead the failed-create clean-up to remove a token in use. An
+  unreadable list now stops the script before anything is created or removed.
+- **`pve-api.sh`:** `pve_isolate_copy` also refuses a passed-through host CD drive
+  (`ide2: cdrom`). The Windows `jq -b` shim is used only when that jq accepts `-b`.
+- **`lxc-from-template.sh`:** `--help` no longer stops mid-sentence.
+- **`install-sudoers.sh`:** the printed sshd step says so when the drop-in already
+  exists instead of doing nothing silently, quotes the template path, and no longer
+  removes a valid file when only `systemctl reload` fails.
+- **Tests:** the sudoers install is checked for `-m 0440 -o root -g root`; the
+  create scripts' argument checks, `--password` refusal and `--help` are covered;
+  the ISO clash test checks that the clash check is what refused.
 
 ## 1.6.0 (2026-11-25)
 

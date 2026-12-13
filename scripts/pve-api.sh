@@ -18,7 +18,10 @@
 
 # On Windows (Git Bash, MSYS2, Cygwin) jq is a native build whose -r output
 # ends lines in CRLF; the stray \r breaks every comparison below. -b keeps LF.
-case "${OSTYPE:-}" in msys*|cygwin*) jq() { command jq -b "$@"; } ;; esac
+# Only where this jq has -b: Cygwin/MSYS2 builds already write LF, and older ones lack it.
+case "${OSTYPE:-}" in msys*|cygwin*)
+    if command jq -b -n 1 >/dev/null 2>&1; then jq() { command jq -b "$@"; }; fi ;;
+esac
 
 # pve_api METHOD PATH [curl args...]: prints the JSON response, and returns
 # non-zero when the request fails, takes over 120 s, or Proxmox refuses it.
@@ -160,7 +163,7 @@ pve_isolate_copy() {
   risky=$(jq -r '.data | to_entries[]
     | select((.key | test("^((hostpci|usb|virtiofs|parallel)[0-9]+|args|hookscript)$"))
         or ((.key | test("^serial[0-9]+$")) and .value != "socket")
-        or ((.key | test("^((ide|sata|scsi|virtio)[0-9]+|efidisk0|tpmstate0)$")) and (.value | startswith("/")))) | .key' <<<"$cfg")
+        or ((.key | test("^((ide|sata|scsi|virtio)[0-9]+|efidisk0|tpmstate0)$")) and (.value | startswith("/") or test("^cdrom(,|$)")))) | .key' <<<"$cfg")
   if [[ -n $risky ]]; then
     echo "$vmid has ${risky//$'\n'/, }; do not start it without the user. Nothing changed" >&2
     return 1

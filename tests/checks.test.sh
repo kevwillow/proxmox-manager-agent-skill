@@ -100,7 +100,7 @@ check "disk: a broken fstab line is not registered" "$(logged '^pvesm add')" 0
 check "disk: a broken fstab line is taken out again" "$(grep -c UUID "$T/fstab")" 0
 printf 'dir: local\n\tpath /var/lib/vz\n\ndir: store\n\tpath /mnt/zz1\n' >"$T/storage.cfg"
 CFG=1 partition_run 'exit 0' 'echo 1111-2222' 1 store
-check "disk: a storage name already in use is refused before fstab is touched" "$(said "storage 'store' already exists")$(grep -c UUID "$T/fstab")$(logged '^mkfs')" 100
+check "disk: a storage name already in use is refused before fstab is touched" "$(said "storage 'store' already exists")$(grep -c UUID "$T/fstab")$(said 'mkfs.ext4')" 100
 partition_run 'exit 0' 'echo 1111-2222' 1 store
 check "disk: a name without a digit gets no 'p'" "$(said 'mkfs.ext4 -L store /dev/zznew1$')" 1
 partition_run 'exit 0' 'case "$*" in *2) exit 2;; esac; echo 1111-2222' 2 'one two'
@@ -264,12 +264,13 @@ check "iso: same size, different bytes is not verified" "$(nonzero $rc)" yes
 check "iso: that test reached the copy" "$([[ -e $T/dst/template/iso/a.iso ]] && echo yes)" yes
 
 fresh
-stub visudo 'exit 0'; stub install 'cp "${@: -2:1}" "${@: -1}"'; stub id 'exit 0'
+stub visudo 'exit 0'; stub install 'echo "install $*" >>"$LOG"; cp "${@: -2:1}" "${@: -1}"'; stub id 'exit 0'
 stub sudo 'case "$*" in *"qm list"*) exit 1;; esac; exit 0'
 sed -e "s#/etc/sudoers.d/zen-agent#$T/sudoers#g" -e "s#^SUDOERS_SRC=.*#SUDOERS_SRC=$R/templates/zen-agent-sudoers#" \
   "$R/templates/install-sudoers.sh" >"$T/sudoers.sh"
 run "$T/sudoers.sh"; rc=$?
 check "sudoers: rules listed but qm denied is non-zero" "$(nonzero $rc)" yes
+check "sudoers: the file goes in as 0440 root:root in one step" "$(logged "^install -m 0440 -o root -g root .*zen-agent-sudoers $T/sudoers\$")" 1
 
 ## install.sh, into a throwaway home (one with a quote in its name).
 inst() { H="$T/ho'me"; HOME=$H bash "$R/install.sh" "$@" >"$T/out" 2>&1; }
@@ -287,6 +288,10 @@ stub mv 'case "$1" in *.new.*) exit 1;; esac; exec "'"$T"'/realmv/mv" "$@"'
 PATH="$T/bin:$PATH" inst --agent claude; rc=$?
 check "install: a failed swap is non-zero and puts the old copy back" "$(nonzero $rc)$([[ -f "$T/ho'me/.claude/skills/proxmox-manager-agent/SKILL.md" ]] && echo kept)" yeskept
 rm -f "$T/bin/mv"
+mkdir -p "$T/ho'me/oc ws"; echo "{\"agents\":{\"defaults\":{\"workspace\":\"$T/ho'me/oc ws\"}}}" >"$T/ho'me/.openclaw/openclaw.json"
+inst --agent openclaw; rc=$?
+check "install: OpenClaw's workspace is read from its config" "$rc$([[ -f "$T/ho'me/oc ws/skills/proxmox-manager-agent/SKILL.md" ]] && echo found)" 0found
+echo '{"workspace":"/nonexistent"}' >"$T/ho'me/.openclaw/openclaw.json"
 inst --agent openclaw; rc=$?
 check "install: OpenClaw asked for by name but missing is non-zero" "$(nonzero $rc)" yes
 rm -rf "$T/ho'me/.codex"
@@ -294,14 +299,31 @@ inst --agent codex,nosuch; rc=$?
 check "install: an unknown agent stops before anything is installed" "$(nonzero $rc)$([[ -e "$T/ho'me/.codex" ]] && echo made)" yes
 inst --agent; rc=$?
 check "install: --agent with no value is a clean error" "$(nonzero $rc)$(said 'needs a value')" yes1
+inst --agent all; rc=$?
+check "install: --agent all skips agents this machine lacks, like no --agent" "$rc$(said '\[hermes\].*Skipped')$([[ -e "$T/ho'me/.hermes" ]] && echo made)" 01
+inst --list
+check "install: --list says which agents a default run skips" "$(said '\[hermes\] skipped')$(said '\[claude\].*INSTALLED')" 11
+mkdir -p "$T/realcp"; ln -sf "$(command -v cp)" "$T/realcp/cp"
+stub cp 'case "$*" in *runbooks*) kill -TERM "$PPID"; /bin/sleep 5;; esac; exec "'"$T"'/realcp/cp" "$@"'
+PATH="$T/bin:$PATH" inst --agent claude; rc=$?
+check "install: a killed install rolls back, leaving one copy and no staging folder" "$rc$(said 'rolled back')$(find "$T/ho'me/.claude/skills" -mindepth 1 -maxdepth 1 | wc -l)$([[ -f "$T/ho'me/.claude/skills/proxmox-manager-agent/SKILL.md" ]] && echo kept)" 13011kept
+rm -f "$T/bin/cp"
+stub mv 'case "$1" in *.new.*) kill -TERM "$PPID"; /bin/sleep 5;; esac; exec "'"$T"'/realmv/mv" "$@"'
+PATH="$T/bin:$PATH" inst --agent claude; rc=$?
+check "install: killed between the two moves, the old copy is put back" "$rc$(find "$T/ho'me/.claude/skills" -mindepth 1 -maxdepth 1 | wc -l)$([[ -f "$T/ho'me/.claude/skills/proxmox-manager-agent/SKILL.md" ]] && echo kept)" 1301kept
+rm -f "$T/bin/mv"
+H2="$T/empty home"; rm -rf "$H2"; mkdir -p "$H2"
+HOME=$H2 bash "$R/install.sh" >"$T/out" 2>&1; rc=$?
+check "install: finding no agent at all is non-zero, not 'Done'" "$(nonzero $rc)$(said 'Nothing installed')$(said '^Done')" yes10
 
 ## proximo-token-setup.sh, with every PVE command a stand-in.
-tok_run() {  # tok_run TEMPLATE_IDS EXPIRE_HOURS TOKEN-CREATE-STUB
+tok_run() {  # tok_run TEMPLATE_IDS EXPIRE_HOURS TOKEN-CREATE-STUB [TOKEN-LIST-STUB]
   fresh
   sed -e "s#/root/#$T/#g" -e "0,/^TEMPLATE_IDS=/s#^TEMPLATE_IDS=.*#TEMPLATE_IDS=\"$1\"#" \
     -e "0,/^WRITE_EXPIRE_HOURS=/s#^WRITE_EXPIRE_HOURS=.*#WRITE_EXPIRE_HOURS=$2#" \
     "$R/templates/proximo-token-setup.sh" >"$T/tok.sh"
   stub pvesh 'case "$*" in
+"get /access/users/proximo@pve/token "*) '"${4:-echo []}"';;
 "get /access/users/proximo@pve/token/"*) exit 2;;
 "get /pools --poolid templates"*) echo "[{\"members\":[{\"vmid\":9000}]}]";;
 "get /pools --poolid agent"*) echo "[{\"members\":[]}]";;
@@ -323,6 +345,12 @@ check "token setup: a failed create is non-zero" "$(nonzero $rc)" yes
 check "token setup: and leaves no token file" "$(compgen -G "$T/proximo-*" | wc -l)" 0
 tok_run '' 0 'echo "{\"value\":"'; rc=$?
 check "token setup: a created token whose secret was lost is removed" "$(nonzero $rc)$(grep -c 'token remove proximo@pve read' "$T/pveum.log" 2>/dev/null)" yes1
+tok_run '' 0 'exit 1' 'exit 1'; rc=$?
+check "token setup: an unreadable token list stops before any create or remove" "$(nonzero $rc)$(logged '^pvesh create')$(cat "$T/pveum.log" 2>/dev/null | grep -c 'token remove')" yes00
+tok_run '' 0 'exit 1' 'echo "[{\"tokenid\":\"read\",\"privsep\":1}]"'; rc=$?
+check "token setup: a token already there is kept, not re-created or removed" "$(logged '^pvesh create .*/token/read ')$(cat "$T/pveum.log" 2>/dev/null | grep -c 'token remove proximo@pve read')$(said 'proximo@pve!read already exists')" 001
+tok_run '' 0 'exit 1' 'echo "[{\"tokenid\":\"read\",\"privsep\":0}]"'; rc=$?
+check "token setup: a privsep=0 token is refused" "$(nonzero $rc)$(said 'exists with privsep=0')" yes1
 
 ## Controls: with every step working, the same blocks do their job.
 OK='pve_api() { echo "api $*" >>"$LOG"; echo "{\"data\":{}}"; }
@@ -528,6 +556,7 @@ stub findmnt 'case "$*" in "-no SOURCE /") echo boot;; *"-no SOURCE"*) echo data
 stub cp 'echo "cp $*" >>"$LOG"'
 echo y | SRC=$T/src DST=$T/dst PATH="$T/bin:$PATH" bash "$T/iso.sh" /dev/zz "$T/dst" >"$T/out" 2>&1; rc=$?
 check "iso: an ISO already in the target is refused" "$(nonzero $rc)" yes
+check "iso: it was the clash check that refused" "$(said 'refusing to copy')" 1
 check "iso: nothing is copied over it" "$(logged '^cp')$(cat "$T/dst/template/iso/a.iso")" 0OLD
 
 for g in '100 qm set 100 --boot order=scsi0' '103 --ide3 iso:iso/virtio-win'; do
@@ -693,6 +722,22 @@ check "runbook: snapshot restart applies only after a rollback" "$(grep -c '^7\.
 check "runbook: proximo_ snapshots are matched by prefix" "$(grep -c 'any starting with proximo_' "$R/runbooks/snapshot_hygiene.md")" 1
 check "runbook: update report includes repository warnings" "$(grep -c 'repository errors and warnings, and the pending' "$R/runbooks/update_check.md")" 1
 check "runbooks: list reads never name fields on an empty list first" "$(grep -c 'read plain first' "$R/runbooks/backup_coverage.md" "$R/runbooks/update_check.md" | awk -F: '{s+=$2} END{print s}')" 2
+
+## Create scripts: bad arguments stop before any PVE command runs.
+fresh
+stub sudo 'echo "sudo $*" >>"$LOG"'; stub pvesh 'echo "pvesh $*" >>"$LOG"'; stub pct 'echo "pct $*" >>"$LOG"'; stub qm 'echo "qm $*" >>"$LOG"'
+for a in "--memory 2g" "--cores 0" "--disk -5" "--ctid 12a" "--password x" "--memory"; do
+  # shellcheck disable=SC2086  # word-split on purpose
+  PATH="$T/bin:$PATH" bash "$R/scripts/lxc-from-template.sh" --hostname h --template t $a >"$T/out" 2>&1; rc=$?
+  check "lxc: '$a' is refused before any PVE call" "$(nonzero $rc)$(logged '^(sudo|pvesh|pct)')" yes0
+done
+for a in "--memory 2g" "--cores 1.5" "--vmid x" "--disk"; do
+  # shellcheck disable=SC2086
+  PATH="$T/bin:$PATH" bash "$R/scripts/vm-from-iso.sh" --name n --iso i.iso $a >"$T/out" 2>&1; rc=$?
+  check "vm: '$a' is refused before any PVE call" "$(nonzero $rc)$(logged '^(sudo|pvesh|qm)')" yes0
+done
+PATH="$T/bin:$PATH" bash "$R/scripts/lxc-from-template.sh" --help >"$T/out" 2>&1
+check "lxc: --help ends on a whole sentence" "$(tail -1 "$T/out")" "#     needs it: it loosens isolation, so it is the user's choice."
 
 check "every recipe under test was found" "$([[ -e $T/missing ]] && echo missing || echo found)" found
 exit $fail
