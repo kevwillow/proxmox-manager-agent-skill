@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.6.1 (2026-12-12)
 
 Fixes from six blind reviews (2026-12-12). Each finding was checked against the code
 before it was fixed, and each new test was seen to fail on the code before its fix.
