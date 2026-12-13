@@ -84,6 +84,15 @@ done
 for v in CTID MEMORY CORES DISK; do
     [[ -z "${!v}" || "${!v}" =~ ^[1-9][0-9]*$ ]] || { echo "ERROR: ${v,,} must be a positive whole number, got '${!v}'" >&2; exit 1; }
 done
+# These go into Proxmox's comma-separated option strings, where a , or = would
+# add an option of its own (say ",firewall=0"): take plain names only.
+for v in BRIDGE STORAGE TPL_STORAGE; do
+    f=${v,,}; f=--${f//_/-}
+    [[ "${!v}" =~ ^[A-Za-z][A-Za-z0-9._-]*$ ]] || { echo "ERROR: $f must be a plain name (letters, digits, . _ -), got '${!v}'" >&2; exit 1; }
+done
+[[ "$TEMPLATE" != *[,=/]* ]] || { echo "ERROR: --template must be a file name with no , = or /, got '$TEMPLATE'" >&2; exit 1; }
+[[ -z "$IP" || "$IP" =~ ^(dhcp|manual|[0-9]{1,3}(\.[0-9]{1,3}){3}/[0-9]{1,2})$ ]] || { echo "ERROR: --ip must be an IPv4 CIDR (10.0.0.5/24), dhcp or manual, got '$IP'" >&2; exit 1; }
+[[ -z "$GATEWAY" || "$GATEWAY" =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]] || { echo "ERROR: --gateway must be an IPv4 address, got '$GATEWAY'" >&2; exit 1; }
 
 # Pick next free CTID if not specified
 if [[ -z "$CTID" ]]; then

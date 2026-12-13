@@ -65,6 +65,13 @@ done
 for v in VMID MEMORY CORES DISK; do
     [[ -z "${!v}" || "${!v}" =~ ^[1-9][0-9]*$ ]] || { echo "ERROR: ${v,,} must be a positive whole number, got '${!v}'" >&2; exit 1; }
 done
+# These go into Proxmox's comma-separated option strings, where a , or = would
+# add an option of its own (say ",firewall=0"): take plain names only.
+for v in BRIDGE STORAGE ISO_STORAGE; do
+    f=${v,,}; f=--${f//_/-}
+    [[ "${!v}" =~ ^[A-Za-z][A-Za-z0-9._-]*$ ]] || { echo "ERROR: $f must be a plain name (letters, digits, . _ -), got '${!v}'" >&2; exit 1; }
+done
+[[ "$ISO" != *[,=/]* ]] || { echo "ERROR: --iso must be a file name with no , = or /, got '$ISO'" >&2; exit 1; }
 
 # Pick next free VMID if not specified
 if [[ -z "$VMID" ]]; then

@@ -92,7 +92,9 @@ while IFS= read -r -d '' iso; do
     printf "  %10s  %s\n" "$HUMAN" "$(basename "$iso")"
     ISO_FILES+=("$iso")
     TOTAL_BYTES=$((TOTAL_BYTES + SIZE))
-done < <(find "$VENTOY_PATH" -maxdepth 3 -iname "*.iso" -print0 | sort -z)   # FAT sticks often hold .ISO
+done < <(find "$VENTOY_PATH" -maxdepth 3 -type f -iname "*.iso" -print0 | sort -z)   # FAT sticks often hold .ISO
+# -type f: a symlink on the stick (an untrusted disk) could name a host file,
+# which cp would copy into the ISO store, and stat would size wrong.
 # bash hides a process substitution's failure unless asked.
 wait $! || { echo "ERROR: could not read all of $VENTOY_PATH"; exit 1; }
 

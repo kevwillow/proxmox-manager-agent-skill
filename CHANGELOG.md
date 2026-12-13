@@ -1,5 +1,22 @@
 # Changelog
 
+## Unreleased
+
+From an audit of 1.6.1, each item checked against the code first:
+
+- **`vm-from-iso.sh`, `lxc-from-template.sh`:** bridge, storage, ISO, template,
+  IP and gateway values go into Proxmox's comma-separated option strings, where a
+  `,` or `=` adds an option of its own (`--bridge vmbr0,firewall=0` turned the
+  firewall off). They must now be plain names or addresses.
+- **`iso-import.sh`:** only regular files are copied. A symlink on the stick (an
+  untrusted disk) could name a host file, which `cp` would have copied into the
+  ISO store.
+- **`add-nvme-storage.sh`:** the same storage name given twice is refused before
+  anything is written.
+- **SKILL.md, `proxmox-status.sh`, `cluster-info.sh`:** scripts are copied into a
+  fresh `mktemp -d` folder, not a fixed `/tmp/<name>.sh` another local user could
+  plant first. README already did this.
+
 ## 1.6.1 (2026-12-12)
 
 Fixes from six blind reviews (2026-12-12). Each finding was checked against the code

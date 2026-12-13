@@ -1,7 +1,10 @@
 #!/bin/bash
 # proxmox-status.sh — one-shot summary of Proxmox node health.
-# Run from the agent host via SSH:
-#   ssh -i ~/.ssh/<key> zen-agent@<proxmox> 'bash /tmp/proxmox-status.sh'
+# Run from the agent host via SSH, from a fresh private folder (a fixed
+# /tmp/<name>.sh could be a file another local user planted):
+#   D=$(ssh zen-agent@<proxmox> 'mktemp -d') && [ -n "$D" ] &&
+#   scp scripts/proxmox-status.sh "zen-agent@<proxmox>:$D/" &&
+#   ssh zen-agent@<proxmox> "bash $D/proxmox-status.sh; rm -r $D"
 #
 # Requires sudoers rules for: pvesh, pvesm, qm list, pct list,
 # systemctl status, journalctl, df, free, uptime, lsblk.
