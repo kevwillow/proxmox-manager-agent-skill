@@ -44,6 +44,12 @@ EXPLICIT_AGENTS=0
 # "agents.defaults.workspace", "agents.<name>.workspace".
 OPENCLAW_WORKSPACE=""
 if [[ -f "$HOME/.openclaw/openclaw.json" ]]; then
+    oc_cfg="$HOME/.openclaw/openclaw.json"
+    # On Windows (Git Bash, Cygwin) a native Python can't open a /c/... or
+    # /tmp/... path: hand it a Windows path, and turn the answer back.
+    case "${OSTYPE:-}" in msys*|cygwin*)
+        command -v cygpath >/dev/null && oc_cfg=$(cygpath -w "$oc_cfg") ;;
+    esac
     # The path goes in as an argument, never into the Python source.
     detected=$(python3 -c '
 import json, sys
@@ -69,7 +75,12 @@ try:
         print(ws, end="")   # no newline: on Windows print ends lines in CRLF
 except Exception:
     pass
-' "$HOME/.openclaw/openclaw.json" 2>/dev/null) || detected=""
+' "$oc_cfg" 2>/dev/null) || detected=""
+    case "${OSTYPE:-}" in msys*|cygwin*)
+        if [[ -n "$detected" ]] && command -v cygpath >/dev/null; then
+            detected=$(cygpath -u "$detected") || detected=""
+        fi ;;
+    esac
     if [[ -n "$detected" && -d "$detected" ]]; then
         OPENCLAW_WORKSPACE="$detected"
     fi

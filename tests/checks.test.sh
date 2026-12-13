@@ -291,7 +291,6 @@ rm -f "$T/bin/mv"
 mkdir -p "$T/ho'me/oc ws"; echo "{\"agents\":{\"defaults\":{\"workspace\":\"$T/ho'me/oc ws\"}}}" >"$T/ho'me/.openclaw/openclaw.json"
 inst --agent openclaw; rc=$?
 check "install: OpenClaw's workspace is read from its config" "$rc$([[ -f "$T/ho'me/oc ws/skills/proxmox-manager-agent/SKILL.md" ]] && echo found)" 0found
-echo "DEBUG ostype=$OSTYPE py=$(command -v python3) out=$(tr "\n" "|" <"$T/out" | head -c 600)"; ( H="$T/ho'me"; python3 -c "import sys,os; print(repr(sys.argv[1]), os.path.exists(sys.argv[1]))" "$H/.openclaw/openclaw.json" ) 2>&1 | sed "s/^/DEBUG2 /"
 echo '{"workspace":"/nonexistent"}' >"$T/ho'me/.openclaw/openclaw.json"
 inst --agent openclaw; rc=$?
 check "install: OpenClaw asked for by name but missing is non-zero" "$(nonzero $rc)" yes
