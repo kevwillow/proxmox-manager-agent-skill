@@ -37,6 +37,14 @@ server makes the API calls, the skill supplies the rules and the pitfalls.
 Proximo with a read-only token and a pool-scoped write token
 (`templates/proximo-token-setup.sh`), and lists what was measured through it.
 
+## What's new in 1.6.3
+
+A fix from a Codex cold review. Full list in `CHANGELOG.md`.
+
+- **Safety:** Mode A setup no longer sends the root password to an unchecked
+  host. The user reads the certificate pin on the host's own console, and the
+  login request sends nothing unless the saved pin matches it.
+
 ## What's new in 1.6.2
 
 Fixes from an audit of 1.6.1. Full list in `CHANGELOG.md`.

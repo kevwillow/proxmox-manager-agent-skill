@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.6.3 (2026-12-13)
 
 From a Codex cold review, each item checked against the code first:
 
