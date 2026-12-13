@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+From a Codex cold review, each item checked against the code first:
+
+- **SKILL.md, Mode A bootstrap:** the pin was read over the same unchecked
+  connection that then received the root password, so whoever answered on port
+  8006 during setup could supply their own key and collect the password. The
+  user now reads the pin on the host's own console, and the ticket request sends
+  no password unless the saved pin matches it. The pin is saved in that step,
+  not after the token.
+
 ## 1.6.2 (2026-12-13)
 
 From an audit of 1.6.1, each item checked against the code first:
