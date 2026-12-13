@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+- **Runbooks match Proximo 0.58.0.** Proximo 0.58.0 hands every answer whole,
+  so the lines that handled a cut answer are gone (the "cut" stops, the
+  per-guest fallback reads, and the warning against reading a guest's address
+  list). The eleven are now the same text as Proximo's own
+  `packaging/runbooks` at v0.58.0. Live-tested on PVE 9.2.32 through Proximo
+  0.58.0: 51 of 52. The 52nd was the test's own case expecting a cut
+  snapshot list; on 0.58.0 all 61 snapshots came back whole and the runbook
+  went on, which is now what that case checks. Use Proximo 0.58.0
+  or later with them; on 0.57.x keep 1.6.3's copies.
+
 ## 1.6.3 (2026-12-13)
 
 From a Codex cold review, each item checked against the code first:
