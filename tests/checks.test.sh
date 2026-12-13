@@ -511,9 +511,32 @@ check "unplug: failed unmount is non-zero" "$(nonzero $rc)" yes
 
 fresh
 stub curl 'echo "{\"data\":null}"; case " $* " in *" --fail-with-body "*) exit 22;; esac; exit 0'
-stub openssl 'echo key'
+mkdir -p "$T/.config/pve"; printf 'sha256//X' >"$T/.config/pve/X.pin"
 doc SKILL.md 'access/ticket' "cd '$T'; H=h; PWFILE=f"; rc=$?
 check "bootstrap: refused ticket is non-zero" "$(nonzero $rc)" yes
+fresh
+stub curl 'echo "curl $*" >>"$LOG"; echo "{}"'
+stub openssl 'cat >/dev/null 2>&1; case "$1" in dgst) printf "\x01\x02";; *) echo key;; esac'
+printf 'sha256//not-what-the-console-said' >"$T/.config/pve/X.pin"
+doc SKILL.md 'access/ticket' "cd '$T'; H=h; PWFILE=f"; rc=$?
+check "bootstrap: a pin the host's console did not confirm gets no password" "$(nonzero $rc)$(logged '^curl')" yes0
+fresh
+stub curl 'echo "curl $*" >>"$LOG"; echo "{}"'
+stub openssl 'cat >/dev/null 2>&1; case "$1" in dgst) printf "\x01\x02";; *) echo key;; esac'
+printf 'sha256//X' >"$T/.config/pve/X.pin"
+doc SKILL.md 'access/ticket' "cd '$T'; H=h; PWFILE=f"; rc=$?
+check "bootstrap: the confirmed pin is the one curl enforces" "$rc$(logged '^curl .*--pinnedpubkey sha256//X ')" 01
+rm -f "$T/.config/pve/X.pin"
+fresh
+stub curl 'echo "curl $*" >>"$LOG"; echo "{}"'
+stub openssl 'cat >/dev/null 2>&1; case "$1" in dgst) printf "\x01\x02";; *) echo key;; esac'
+doc SKILL.md 'access/ticket' "cd '$T'; H=h; PWFILE=f"; rc=$?
+check "bootstrap: no saved pin, no password sent" "$(nonzero $rc)$(logged '^curl')" yes0
+fresh
+stub openssl 'cat >/dev/null 2>&1; case "$1" in dgst) printf "\x01\x02";; *) echo key;; esac'
+doc SKILL.md 'openssl s_client -connect $H' "cd '$T'; H=h"; rc=$?
+check "bootstrap: the pin step saves the pin and sends nothing" "$rc$(cat "$T/.config/pve/X.pin")$(logged '^curl')" "0sha256//AQI=0"
+rm -f "$T/.config/pve/X.pin"
 
 for s in proxmox-status cluster-info; do
   fresh
@@ -586,18 +609,20 @@ check "sudoers: a long rule list does not fail the install" "$rc" 0
 fresh
 stub openssl 'cat >/dev/null 2>&1; case "$1" in x509) exit 1;; esac; echo fromempty'
 stub curl 'echo curl >>"$LOG"'
-doc SKILL.md 'access/ticket' "cd '$T'; H=h; PWFILE=f"
-check "bootstrap: no certificate, no pin, no password sent" "$(logged '^curl')" 0
+doc SKILL.md 'openssl s_client -connect $H' "cd '$T'; H=h"
+check "bootstrap: no certificate, no pin saved" "$([[ -s $T/.config/pve/X.pin ]] && echo saved)" ""
 
 fresh
 stub install ': >"${@: -1}"'; stub jq 'exit 1'
 doc SKILL.md 'rm token-response.json' "cd '$T'; PIN=x"; rc=$?
 check "bootstrap: unsaved token is non-zero" "$(nonzero $rc)" yes
 fresh
-stub install ': >"${@: -1}"'
-echo '{"data":{"full-tokenid":"a@pve!t","value":"s"}}' >"$T/token-response.json"
-doc SKILL.md 'rm token-response.json' "cd '$T'; PIN="; rc=$?
-check "bootstrap: empty pin is non-zero" "$(nonzero $rc)" yes
+stub curl 'echo "curl $*" >>"$LOG"; echo "{}"'
+stub openssl 'cat >/dev/null 2>&1; case "$1" in dgst) printf "\x01\x02";; *) echo key;; esac'
+mkdir -p "$T/.config/pve"; : >"$T/.config/pve/X.pin"   # the pin step now holds the empty-pin guard
+doc SKILL.md 'access/ticket' "cd '$T'; H=h; PWFILE=f"; rc=$?
+check "bootstrap: an empty saved pin is non-zero and sends no password" "$(nonzero $rc)$(logged '^curl')" yes0
+rm -f "$T/.config/pve/X.pin"
 
 fresh
 stub scp 'exit 1'; stub ssh 'case "$*" in *mktemp*) echo /staging;; *) echo ssh >>"$LOG";; esac'
@@ -668,8 +693,8 @@ check "bootstrap: a failed save keeps the old token" "$(cat "$T/.config/pve/X.to
 fresh
 stub openssl 'cat >/dev/null 2>&1; case "$1" in pkey) exit 1;; esac; echo key'
 stub curl 'echo curl >>"$LOG"'
-doc SKILL.md 'access/ticket' "cd '$T'; H=h; PWFILE=f"
-check "bootstrap: unconvertible key, no pin, no password sent" "$(logged '^curl')" 0
+doc SKILL.md 'openssl s_client -connect $H' "cd '$T'; H=h"
+check "bootstrap: unconvertible key, no pin saved" "$([[ -s $T/.config/pve/X.pin ]] && echo saved)" ""
 
 fresh
 echo "UUID=old X ext4 defaults 0 2" >"$T/fstab2"

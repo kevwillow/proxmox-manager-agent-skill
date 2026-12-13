@@ -90,14 +90,36 @@ Bootstrap this mode as follows:
 
 1. Save the root@pam password in a mode-600 file, for example
    `~/.config/pve/<host>.password`; never put it on a command line.
-2. Pin the host certificate and request a ticket. `-k` is needed for the
-   self-signed certificate, while `--pinnedpubkey` still enforces the pin.
+2. Pin the host certificate, and have the user confirm the pin before any
+   password is sent. The pin read over the network proves nothing by itself:
+   whoever answers on port 8006 during setup could hand over their own key and
+   collect the root password. Read the pin and save it:
 
    ```bash
    # No certificate must mean no pin: hashing empty input exits 0 with a valid-looking pin.
+   mkdir -p -m 700 ~/.config/pve &&
    KEY=$(echo | openssl s_client -connect $H:8006 2>/dev/null | openssl x509 -pubkey -noout) && [ -n "$KEY" ] &&
    DER=$(set -o pipefail; echo "$KEY" | openssl pkey -pubin -outform der | base64) && [ -n "$DER" ] &&
-   PIN=$(echo "$DER" | base64 -d | openssl dgst -sha256 -binary | base64) &&
+   PIN=$(echo "$DER" | base64 -d | openssl dgst -sha256 -binary | base64) && [ -n "$PIN" ] &&
+   install -m 600 /dev/null ~/.config/pve/<host>.pin &&
+   printf 'sha256//%s' "$PIN" > ~/.config/pve/<host>.pin && echo "pin read over the network: $PIN"
+   ```
+
+   Ask the user to run this on the host's own console (or an SSH session whose
+   host key they have already checked), and to read the result back:
+
+   ```bash
+   echo | openssl s_client -connect localhost:8006 2>/dev/null | openssl x509 -pubkey -noout | openssl pkey -pubin -outform der | openssl dgst -sha256 -binary | base64
+   ```
+
+   Only with the value the user read on the console, request a ticket. It goes
+   nowhere unless the saved pin matches it. `-k` is needed for the self-signed
+   certificate, while `--pinnedpubkey` still enforces the pin.
+
+   ```bash
+   HOSTPIN='<the value the user read on the host console>'
+   PIN=$(sed 's#^sha256//##' ~/.config/pve/<host>.pin) && [ -n "$PIN" ] &&
+   if [ "$PIN" != "$HOSTPIN" ]; then echo "The pins differ: stop, send no password, tell the user." >&2; false; fi &&
    umask 077 &&   # the ticket is a root credential: keep it off the screen
    curl -sS --fail-with-body -k --pinnedpubkey "sha256//$PIN" https://$H:8006/api2/json/access/ticket \
      --data-urlencode 'username=root@pam' --data-urlencode "password@$PWFILE" > ticket.json
@@ -115,7 +137,7 @@ Bootstrap this mode as follows:
 
    The final response's `.data.value` is the token secret and is shown only
    once. Write the whole header value straight to a mode-600 file without
-   printing it, and save the pin (with its `sha256//` prefix) the same way:
+   printing it (the pin was saved in step 2):
 
    ```bash
    # The secret is shown once: delete the response only after it is saved.
@@ -123,9 +145,7 @@ Bootstrap this mode as follows:
    mkdir -p -m 700 ~/.config/pve &&
    install -m 600 /dev/null "$T.new" &&
      jq -ej '.data | select((.value // "") != "" and (.["full-tokenid"] // "") != "") | "PVEAPIToken=\(.["full-tokenid"])=\(.value)"' token-response.json > "$T.new" &&
-     [ -s "$T.new" ] && mv "$T.new" "$T" && rm token-response.json && [ -n "$PIN" ] &&
-   install -m 600 /dev/null ~/.config/pve/<host>.pin &&
-   printf 'sha256//%s' "$PIN" > ~/.config/pve/<host>.pin
+     [ -s "$T.new" ] && mv "$T.new" "$T" && rm token-response.json
    ```
 4. Install the root SSH key without `sshpass`, using OpenSSH askpass. On PVE,
    `/root/.ssh/authorized_keys` is a symlink to
