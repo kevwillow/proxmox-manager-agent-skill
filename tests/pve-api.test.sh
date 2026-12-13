@@ -128,7 +128,7 @@ copy ''
 check "isolate: empty response refused" "$(isolate)" 1
 check "isolate: empty response not written" "$(wc -c <"$PUTS")" 0
 
-for dev in '"scsi1":"/dev/disk/by-id/ata-X"' '"virtio0":"/dev/sdb"' '"hostpci0":"0000:01:00.0"' '"usb1":"host=1-2"' '"virtiofs0":"share"' '"args":"-S"' '"hookscript":"local:snippets/h.sh"' '"parallel0":"/dev/parport0"' '"serial1":"/dev/ttyS0"'; do
+for dev in '"scsi1":"/dev/disk/by-id/ata-X"' '"ide2":"cdrom,media=cdrom"' '"virtio0":"/dev/sdb"' '"hostpci0":"0000:01:00.0"' '"usb1":"host=1-2"' '"virtiofs0":"share"' '"args":"-S"' '"hookscript":"local:snippets/h.sh"' '"parallel0":"/dev/parport0"' '"serial1":"/dev/ttyS0"'; do
   copy "{\"data\":{$dev}}"
   check "isolate: refuses ${dev%%:*}" "$(isolate)" 1
   check "isolate: ${dev%%:*} not written" "$(wc -c <"$PUTS")" 0

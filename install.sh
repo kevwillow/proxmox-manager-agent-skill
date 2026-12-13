@@ -6,7 +6,7 @@
 #   ./install.sh                          # install for current user, all agents
 #   ./install.sh --agent hermes           # install for Hermes only
 #   ./install.sh --agent hermes,claude    # install for multiple agents
-#   ./install.sh --agent all              # explicit "all"
+#   ./install.sh --agent all              # same as no --agent: skips agents not on this machine
 #   ./install.sh --agent claude --prefix /opt   # install to /opt/.claude/skills/... (not OpenClaw: see next line)
 #   ./install.sh --openclaw-workspace /path/to/openclaw/workspace  # override OpenClaw path
 #   ./install.sh --uninstall              # remove from all agents
@@ -50,7 +50,7 @@ import json, sys
 def find_ws(obj):
     if isinstance(obj, dict):
         for k, v in obj.items():
-            if k == 'workspace' and isinstance(v, str) and v:
+            if k == "workspace" and isinstance(v, str) and v:
                 return v
             r = find_ws(v)
             if r:
@@ -85,7 +85,7 @@ while [[ $# -gt 0 ]]; do
                 exit 1
             fi
             case "$1" in
-                --agent)  AGENTS="$2"; EXPLICIT_AGENTS=1 ;;
+                --agent)  AGENTS="$2"; [[ "$2" == all ]] || EXPLICIT_AGENTS=1 ;;
                 --prefix) PREFIX="$2" ;;
                 *)        OPENCLAW_WORKSPACE="$2" ;;
             esac
@@ -144,6 +144,24 @@ if [[ "$ACTION" != "list" && ! -f "$SKILL_SRC" ]]; then
     exit 1
 fi
 
+# Without --agent, install only for agents this machine has.
+not_here() {  # not_here AGENT TARGET
+    [[ $EXPLICIT_AGENTS -eq 0 && "$1" != "openclaw" && ! -d "${2%/skills/*}" ]]
+}
+
+# A run killed mid-install must not leave a second copy of the skill, or no
+# copy at all. The staging and old copies are dot folders, so a loader that
+# scans skills/*/ skips them, and this puts things back on Ctrl-C or kill.
+CUR_TARGET="" CUR_STAGE="" CUR_OLD=""
+undo_partial() {
+    [[ -n "$CUR_STAGE" ]] && rm -rf "$CUR_STAGE"
+    if [[ -n "$CUR_OLD" && -e "$CUR_OLD" ]]; then
+        if [[ -e "$CUR_TARGET" ]]; then rm -rf "$CUR_OLD"; else mv "$CUR_OLD" "$CUR_TARGET"; fi
+    fi
+}
+trap 'undo_partial; echo "Interrupted; the install in progress was rolled back." >&2; exit 130' INT TERM
+INSTALLED=0
+
 # --- do_install: install one agent ---
 do_install() {
     local agent="$1"
@@ -161,8 +179,7 @@ do_install() {
         return 1
     fi
 
-    # Without --agent, install only for agents this machine has.
-    if [[ $EXPLICIT_AGENTS -eq 0 && "$agent" != "openclaw" && ! -d "${target%/skills/*}" ]]; then
+    if not_here "$agent" "$target"; then
         echo "[$agent] ${target%/skills/*} not found. Skipped (pass --agent $agent to install anyway)."
         return 0
     fi
@@ -170,7 +187,9 @@ do_install() {
     echo "[$agent] Installing to $target ..."
     # Build the new copy beside the old one, then swap, so files removed
     # upstream don't linger and a failed copy leaves the old install intact.
-    local stage="$target.new.$$"
+    local stage="${target%/*}/.${target##*/}.new.$$"
+    CUR_TARGET="$target" CUR_STAGE="$stage" CUR_OLD=""
+    mkdir -p "${target%/*}" || return 1
     rm -rf "$stage"
     mkdir -p "$stage/references" "$stage/scripts" "$stage/templates" "$stage/runbooks" || return 1
     if ! { cp "$SKILL_SRC" "$stage/SKILL.md" &&
@@ -184,7 +203,8 @@ do_install() {
     fi
     chmod +x "$stage/scripts"/*.sh "$stage/templates"/*.sh 2>/dev/null || true
     # Move the old copy aside, not delete it, until the new one is in place.
-    local old="$target.old.$$"
+    local old="${target%/*}/.${target##*/}.old.$$"
+    CUR_OLD="$old"
     rm -rf "$old"
     if [[ -e "$target" ]] && ! mv "$target" "$old"; then
         echo "[$agent] ERROR: could not move the old install aside; it is unchanged"
@@ -196,6 +216,8 @@ do_install() {
         rm -rf "$stage"; return 1
     fi
     rm -rf "$old"
+    CUR_STAGE="" CUR_OLD=""
+    INSTALLED=$((INSTALLED + 1))
 
     echo "[$agent] Installed:"
     echo "  $target/SKILL.md ($(wc -c < "$target/SKILL.md") bytes)"
@@ -211,6 +233,8 @@ do_uninstall() {
     local target
     target="$(agent_path "$agent")" || return 1
 
+    # Also clears copies left by a run killed mid-install (older versions left them visible).
+    rm -rf "$target".new.* "$target".old.* "${target%/*}/.${target##*/}".new.* "${target%/*}/.${target##*/}".old.*
     if [[ -d "$target" ]]; then
         echo "[$agent] Removing $target ..."
         rm -rf "$target"
@@ -230,6 +254,8 @@ do_list() {
         target="$(agent_path "$agent" 2>/dev/null)" || continue
         if [[ -d "$target" ]]; then
             echo "  [$agent] $target (INSTALLED)"
+        elif not_here "$agent" "$target"; then
+            echo "  [$agent] skipped: ${target%/skills/*} not found"
         else
             echo "  [$agent] $target (will install)"
         fi
@@ -256,6 +282,11 @@ case "$ACTION" in
         if [[ ${#FAILED[@]} -gt 0 ]]; then
             echo
             echo "FAILED: ${FAILED[*]}. The others installed."
+            exit 1
+        fi
+        if [[ $INSTALLED -eq 0 ]]; then
+            echo
+            echo "Nothing installed: none of these agents was found here. Pass --agent NAME to install for one anyway."
             exit 1
         fi
         echo
