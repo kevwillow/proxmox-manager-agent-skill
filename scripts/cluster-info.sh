@@ -6,8 +6,10 @@
 # Requires sudoers rules for: pvesh, pvesm, qm list, pct list,
 # ha-manager, journalctl.
 # Run via SSH from the agent host:
-#   scp scripts/cluster-info.sh zen-agent@<proxmox>:/tmp/
-#   ssh zen-agent@<proxmox> 'bash /tmp/cluster-info.sh'
+#   D=$(ssh zen-agent@<proxmox> 'mktemp -d') && [ -n "$D" ] &&
+#   scp scripts/cluster-info.sh "zen-agent@<proxmox>:$D/" &&
+#   ssh zen-agent@<proxmox> "bash $D/cluster-info.sh; rm -r $D"
+#   (a fresh folder: a fixed /tmp/<name>.sh could be a file another user planted)
 
 set -uo pipefail
 

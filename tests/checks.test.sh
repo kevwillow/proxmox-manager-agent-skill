@@ -103,6 +103,8 @@ CFG=1 partition_run 'exit 0' 'echo 1111-2222' 1 store
 check "disk: a storage name already in use is refused before fstab is touched" "$(said "storage 'store' already exists")$(grep -c UUID "$T/fstab")$(said 'mkfs.ext4')" 100
 partition_run 'exit 0' 'echo 1111-2222' 1 store
 check "disk: a name without a digit gets no 'p'" "$(said 'mkfs.ext4 -L store /dev/zznew1$')" 1
+partition_run 'exit 0' 'echo 1111-2222' 2 'same same'
+check "disk: the same storage name twice is refused before fstab is touched" "$(said 'must be different')$(grep -c UUID "$T/fstab")" 10
 partition_run 'exit 0' 'case "$*" in *2) exit 2;; esac; echo 1111-2222' 2 'one two'
 check "disk: unreadable second partition leaves fstab as it was" "$(grep -c UUID "$T/fstab")" 0
 
@@ -558,6 +560,14 @@ echo y | SRC=$T/src DST=$T/dst PATH="$T/bin:$PATH" bash "$T/iso.sh" /dev/zz "$T/
 check "iso: an ISO already in the target is refused" "$(nonzero $rc)" yes
 check "iso: it was the clash check that refused" "$(said 'refusing to copy')" 1
 check "iso: nothing is copied over it" "$(logged '^cp')$(cat "$T/dst/template/iso/a.iso")" 0OLD
+rm -f "$T/dst/template/iso/a.iso"; ln -s /etc/hostname "$T/src/evil.iso"
+fresh
+stub mountpoint 'exit 0'
+stub findmnt 'case "$*" in "-no SOURCE /") echo boot;; *"-no SOURCE"*) echo data;; *"-no TARGET"*) echo "$SRC";; esac; exit 0'
+stub cp 'echo "cp $*" >>"$LOG"'
+echo y | SRC=$T/src DST=$T/dst PATH="$T/bin:$PATH" bash "$T/iso.sh" /dev/zz "$T/dst" >"$T/out" 2>&1
+check "iso: a symlink on the stick is not copied" "$(logged '^cp .*a\.iso')$(logged '^cp .*evil')" 10
+rm -f "$T/src/evil.iso"
 
 for g in '100 qm set 100 --boot order=scsi0' '103 --ide3 iso:iso/virtio-win'; do
   fresh
@@ -735,6 +745,16 @@ for a in "--memory 2g" "--cores 1.5" "--vmid x" "--disk"; do
   # shellcheck disable=SC2086
   PATH="$T/bin:$PATH" bash "$R/scripts/vm-from-iso.sh" --name n --iso i.iso $a >"$T/out" 2>&1; rc=$?
   check "vm: '$a' is refused before any PVE call" "$(nonzero $rc)$(logged '^(sudo|pvesh|qm)')" yes0
+done
+for a in "--bridge vmbr0,firewall=0" "--storage local-lvm:1,x=y" "--tpl-storage a=b" "--template x,y" "--ip 10.0.0.5/24,gw=1.2.3.4" "--gateway 1.2.3.4,x=1"; do
+  # shellcheck disable=SC2086
+  PATH="$T/bin:$PATH" bash "$R/scripts/lxc-from-template.sh" --hostname h --template t $a >"$T/out" 2>&1; rc=$?
+  check "lxc: '$a' cannot add an option" "$(nonzero $rc)$(logged '^(sudo|pvesh|pct)')" yes0
+done
+for a in "--bridge vmbr0,firewall=0" "--storage s,x=1" "--iso-storage a=b" "--iso a,media=disk"; do
+  # shellcheck disable=SC2086
+  PATH="$T/bin:$PATH" bash "$R/scripts/vm-from-iso.sh" --name n --iso i.iso $a >"$T/out" 2>&1; rc=$?
+  check "vm: '$a' cannot add an option" "$(nonzero $rc)$(logged '^(sudo|pvesh|qm)')" yes0
 done
 PATH="$T/bin:$PATH" bash "$R/scripts/lxc-from-template.sh" --help >"$T/out" 2>&1
 check "lxc: --help ends on a whole sentence" "$(tail -1 "$T/out")" "#     needs it: it loosens isolation, so it is the user's choice."

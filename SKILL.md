@@ -485,9 +485,13 @@ The `scripts/proxmox-status.sh` script runs all of these in one shot and
 prints a clean summary. Run from the agent host:
 
 ```bash
-scp scripts/proxmox-status.sh zen-agent@<proxmox>:/tmp/
-ssh zen-agent@<proxmox> 'bash /tmp/proxmox-status.sh'
+D=$(ssh zen-agent@<proxmox> 'mktemp -d') && [ -n "$D" ] &&
+scp scripts/proxmox-status.sh "zen-agent@<proxmox>:$D/" &&
+ssh zen-agent@<proxmox> "bash $D/proxmox-status.sh; rm -r $D"
 ```
+
+A fresh `mktemp -d` folder, not a fixed `/tmp/<name>.sh`: another local user
+could plant a file at a fixed name first, and the agent would run theirs.
 
 ### Uploading an ISO from a USB or local path
 
@@ -1201,11 +1205,14 @@ the disk first. Change the boot order with
 
 ### 11. The agent has to ship a multi-line script to the Proxmox host
 
-`scp` works once you have SSH access. Run the copy with `bash /tmp/script.sh`:
-that needs only read access, so file owner and mode don't matter, and root
-can read anything. Running it as `./script.sh` needs the execute bit as well.
+`scp` works once you have SSH access. Copy into a fresh private folder, never a
+fixed `/tmp/<name>.sh` (another local user could plant a file there first):
+`D=$(ssh <user>@<host> 'mktemp -d')`, then `scp script.sh "<user>@<host>:$D/"`.
+Run the copy with `bash $D/script.sh`: that needs only read access, so file
+owner and mode don't matter. Running it as `./script.sh` needs the execute bit
+as well.
 
-Mode A (root SSH): `ssh root@<host> bash /tmp/script.sh`. Mode B: the
+Mode A (root SSH): `ssh root@<host> "bash $D/script.sh"`. Mode B: the
 allowlist doesn't include `bash`, by design, so the agent can't run a script
 as root. Give the user the path and let them run it, or split it into
 allowed commands.
@@ -1438,7 +1445,8 @@ Stop and tell the user before a write would push the pool past about 80%.
 - `scripts/proxmox-status.sh` — one-shot summary: uptime, memory, root
   disk, block devices, Proxmox version, node resources, storage pools,
   VMs, LXC containers, recent pvedaemon/pveproxy errors. Run via SSH
-  from the agent host: `ssh zen-agent@<proxmox> 'bash /tmp/proxmox-status.sh'`.
+  from the agent host, copied into a `mktemp -d` folder (commands under "Reading host
+  state" above).
 - `scripts/cluster-info.sh` — multi-node summary: cluster status, all
   nodes, all VMs across nodes, HA status and rules, recent cluster log entries.
 

@@ -134,6 +134,10 @@ if [[ "${#PVE_STORAGE_NAMES[@]}" != "$PARTITION_COUNT" ]]; then
     exit 1
 fi
 # Each name is a PVE storage ID and the ext4 label, which holds 16 bytes.
+if [[ $(printf '%s\n' "${PVE_STORAGE_NAMES[@]}" | sort | uniq -d) ]]; then
+    echo "ERROR: each storage name must be different, got: ${PVE_STORAGE_NAMES[*]}"
+    exit 1
+fi
 for NAME in "${PVE_STORAGE_NAMES[@]}"; do
     if [[ ! "$NAME" =~ ^[a-z][a-z0-9._-]{0,14}[a-z0-9]$ ]]; then
         echo "ERROR: '$NAME' must be 2-16 characters: lowercase letters, digits, . _ -, starting with a letter"
