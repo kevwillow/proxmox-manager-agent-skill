@@ -120,6 +120,7 @@ Bootstrap this mode as follows:
    ```bash
    # The secret is shown once: delete the response only after it is saved.
    T=~/.config/pve/<host>.token
+   mkdir -p -m 700 ~/.config/pve &&
    install -m 600 /dev/null "$T.new" &&
      jq -ej '.data | select((.value // "") != "" and (.["full-tokenid"] // "") != "") | "PVEAPIToken=\(.["full-tokenid"])=\(.value)"' token-response.json > "$T.new" &&
      [ -s "$T.new" ] && mv "$T.new" "$T" && rm token-response.json && [ -n "$PIN" ] &&
@@ -128,11 +129,24 @@ Bootstrap this mode as follows:
    ```
 4. Install the root SSH key without `sshpass`, using OpenSSH askpass. On PVE,
    `/root/.ssh/authorized_keys` is a symlink to
-   `/etc/pve/priv/authorized_keys`.
+   `/etc/pve/priv/authorized_keys`. The password must not go to an unchecked
+   host: first fetch the host key, and add it to `known_hosts` only after the
+   user has compared its fingerprint with
+   `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` on the host's console.
+   With askpass forced, an unknown key would otherwise be "answered" with the
+   password, so the login insists on a known key.
 
    ```bash
+   ssh-keyscan -t ed25519 $H > hostkey && ssh-keygen -lf hostkey   # the user compares this
+   ```
+
+   Only once the user says the fingerprints match:
+
+   ```bash
+   cat hostkey >> ~/.ssh/known_hosts && rm hostkey &&
    SSH_ASKPASS=<script-that-cats-the-password-file> SSH_ASKPASS_REQUIRE=force DISPLAY=x \
-     setsid -w ssh -o PubkeyAuthentication=no root@$H 'cat >> /root/.ssh/authorized_keys'
+     setsid -w ssh -o PubkeyAuthentication=no -o StrictHostKeyChecking=yes root@$H \
+     'cat >> /root/.ssh/authorized_keys' < ~/.ssh/<key>.pub
    ```
 
 5. Delete the password file and `ticket.json`.
@@ -241,7 +255,7 @@ The confirmation policy, including the soft blacklist, applies in EVERY mode.
 │ Proxmox VE host (PVE 8.x or 9.x on Debian 12/13)                │
 │   user: zen-agent       (or claude-svc, codex-bot, etc.)        │
 │   sudoers: /etc/sudoers.d/<agent>  (NOPASSWD allowlist only)    │
-│   sshd: /etc/ssh/sshd_config.d/99-<agent>.conf  (Match block)   │
+│   sshd: /etc/ssh/sshd_config.d/99-<agent>-sshd.conf (Match)     │
 │   audit: journalctl _COMM=sudo; sudoreplay -l (I/O sessions)    │
 └─────────────────────────────────────────────────────────────────┘
 ```
@@ -389,7 +403,6 @@ to need them.
 | `parted`, `fdisk`, `sfdisk` | Interactive or scriptable partition table rewrites. Agent identifies, user runs. |
 | `cryptsetup` | Disk encryption setup/destruction. |
 | `mount /dev/nvme*n* ...` with literal device path | Use only UUID= in fstab — but the agent should not be writing fstab directly anyway. |
-| `pvesm remove` without explicit `--nostart 1` | Destroys storage pool metadata. |
 | `qm destroy`, `qm stop`, `pct destroy`, `pct stop` | **See "Soft blacklist" below** — present in sudoers, but agent's safety policy refuses without user confirmation. |
 | `apt`, `apt-get`, `dpkg` | Package management. Agent should never install packages without explicit user instruction, and even then the user runs the command. |
 | `visudo` | Modifying sudoers is a privilege escalation vector. User-only. |
@@ -402,15 +415,18 @@ disk operations and host-state changes require a human in the loop.** This
 allowlist is ROOT-EQUIVALENT, not containment: `find *` allows `-exec` of any
 command as root, `pvesh *` runs as root@pam and can create users and ACLs,
 `mount *` can mount over system paths, and `qm *` can set hookscripts. It is an
-audit trail and a speed bump. If real containment is needed, use a PVE API token
-with a narrow role, for example `PVEVMAdmin` on `/vms`, instead of sudo.
+audit trail and a speed bump. So is `ip *` (`ip netns exec` runs any command).
+If real containment is needed, use the pool-scoped token of *Mode A-narrow*
+instead of sudo. A broad grant such as `PVEVMAdmin` on `/vms` is not
+containment: it controls every guest on the host.
 
 ### Soft blacklist (in sudoers, but agent refuses without explicit user OK)
 
 These are commands that Proxmox admins legitimately need, and the sudoers
 file permits them, but the agent's safety policy refuses to invoke without
-asking first. The agent has them in a *runtime* blocklist, not a sudoers
-blocklist — defense in depth.
+asking first. This list is an instruction to the agent, not a control:
+nothing on the host enforces it. Only a narrow token (*Mode A-narrow*) limits
+what a credential can actually do.
 
 | Command | Why the agent pauses to ask |
 |---|---|
@@ -418,9 +434,10 @@ blocklist — defense in depth.
 | `qm stop <vmid>` | Hard power-off. Use `qm shutdown` first. |
 | `pct destroy <ctid>` | Deletes the container. Irreversible. |
 | `pct stop <ctid>` | Hard stop. Use `pct shutdown` first. |
+| `qm rollback`, `pct rollback` | Throws away everything written since the snapshot. |
 | `pvesm remove <storage>` | Removes storage registration. Doesn't touch data but breaks the web UI. |
-| `vzdump --remove 0` (with no other flags) | Can wipe the entire backup retention. |
-| `qm snapshot --vmstate 0` on a running VM | Memory snapshot of a live VM. Heavy IO. |
+| `vzdump` with a low `--prune-backups` (for example `keep-last=1`) | Pruning (`--remove 1`, the default) deletes the older backups past that limit. |
+| `qm snapshot --vmstate 1` on a running VM | Saves the VM's RAM too: heavy IO, and disk space the size of its memory. |
 | `ha-manager add` / `ha-manager remove` | HA changes affect failover behavior. |
 
 The agent's exact wording when refusing:
@@ -459,8 +476,9 @@ sudo -n pvesh get /cluster/resources --type node
 # All VMs on the cluster
 sudo -n pvesh get /cluster/resources --type vm
 
-# All LXC containers
-sudo -n pvesh get /cluster/resources --type ct
+# All LXC containers (type=vm lists VMs and containers; there is no type=ct)
+sudo -n pvesh get /cluster/resources --type vm --output-format json |
+  python3 -c 'import json,sys; [print(r["vmid"], r.get("name", "")) for r in json.load(sys.stdin) if r["type"] == "lxc"]'
 ```
 
 The `scripts/proxmox-status.sh` script runs all of these in one shot and
@@ -659,14 +677,19 @@ chained through `pve_task`; the whole chain was tested with stand-ins only.
 # 3. Template VM. sshkeys must be URL-encoded BEFORE --data-urlencode encodes it again.
 #    ciupgrade=0: see the note below. The imported disk is only as big as the
 #    image (about 3.5 GB): grow it before converting, or every clone starts nearly full.
+# 8900: a template ID inside the agent's own range (operating rule 2); use yours.
 KEYS=$(cat ~/.ssh/id_ed25519.pub | jq -sRr @uri) && [ -n "$KEYS" ] &&
-pve_api PUT /storage/local --data-urlencode content=vztmpl,iso,import,backup,snippets &&
+# Add import and snippets to local's content types, keeping the ones it has
+# (a PUT replaces the list; on a host without local-lvm, local holds VM disks).
+cur=$(pve_api GET /storage/local) &&
+content=$(jq -r '[(.data.content // "" | split(",")[]), "import", "snippets"] | map(select(. != "")) | unique | join(",")' <<<"$cur") &&
+pve_api PUT /storage/local --data-urlencode "content=$content" &&
 pve_task POST /nodes/<node>/storage/local/download-url \
   --data-urlencode content=import --data-urlencode filename=ubuntu-26.04-server-cloudimg-amd64.qcow2 \
   --data-urlencode url=https://cloud-images.ubuntu.com/releases/resolute/release/ubuntu-26.04-server-cloudimg-amd64.img \
   --data-urlencode checksum=<sha256 from SHA256SUMS> --data-urlencode checksum-algorithm=sha256 &&
 ssh root@<host> 'mkdir -p /var/lib/vz/snippets; printf "#cloud-config\npackage_update: true\npackages: [qemu-guest-agent]\nruncmd:\n  - [systemctl, enable, --now, qemu-guest-agent]\n" > /var/lib/vz/snippets/vendor-guest-agent.yaml' &&
-pve_task POST /nodes/<node>/qemu --data-urlencode vmid=9000 --data-urlencode name=ubuntu-2604-tmpl \
+pve_task POST /nodes/<node>/qemu --data-urlencode vmid=8900 --data-urlencode name=ubuntu-2604-tmpl \
   --data-urlencode memory=2048 --data-urlencode cores=2 --data-urlencode cpu=host --data-urlencode ostype=l26 \
   --data-urlencode scsihw=virtio-scsi-single \
   --data-urlencode 'scsi0=local-lvm:0,import-from=local:import/ubuntu-26.04-server-cloudimg-amd64.qcow2,discard=on,ssd=1,iothread=1' \
@@ -675,15 +698,15 @@ pve_task POST /nodes/<node>/qemu --data-urlencode vmid=9000 --data-urlencode nam
   --data-urlencode net0=virtio,bridge=vmbr0 --data-urlencode ciuser=<user> --data-urlencode "sshkeys=$KEYS" \
   --data-urlencode ipconfig0=ip=dhcp --data-urlencode ciupgrade=0 \
   --data-urlencode cicustom=vendor=local:snippets/vendor-guest-agent.yaml &&
-pve_task PUT  /nodes/<node>/qemu/9000/resize --data-urlencode disk=scsi0 --data-urlencode size=20G &&
-pve_task POST /nodes/<node>/qemu/9000/template
+pve_task PUT  /nodes/<node>/qemu/8900/resize --data-urlencode disk=scsi0 --data-urlencode size=20G &&
+pve_task POST /nodes/<node>/qemu/8900/template
 ```
 
 ```bash
 # 4a. Throwaway test VM: linked clone (full=0). Near-instant on LVM-thin, ZFS or
 #     Ceph, and it uses almost no space. Must live on the template's storage.
 # 5.  Start, then poll the guest agent for the IP.
-pve_task POST /nodes/<node>/qemu/9000/clone --data-urlencode newid=<vmid> --data-urlencode name=<name> \
+pve_task POST /nodes/<node>/qemu/8900/clone --data-urlencode newid=<vmid> --data-urlencode name=<name> \
   --data-urlencode full=0 &&
 pve_task POST /nodes/<node>/qemu/<vmid>/status/start &&
 pve_vm_ip <node> <vmid> 180
@@ -691,7 +714,7 @@ pve_vm_ip <node> <vmid> 180
 
 ```bash
 # 4b. Long-lived VM: full clone, independent of the template, then size it.
-pve_task POST /nodes/<node>/qemu/9000/clone --data-urlencode newid=<vmid> --data-urlencode name=<name> \
+pve_task POST /nodes/<node>/qemu/8900/clone --data-urlencode newid=<vmid> --data-urlencode name=<name> \
   --data-urlencode full=1 --data-urlencode storage=<vm-storage> &&
 pve_api  PUT  /nodes/<node>/qemu/<vmid>/config --data-urlencode cores=4 --data-urlencode memory=8192 --data-urlencode onboot=1 &&
 pve_task PUT  /nodes/<node>/qemu/<vmid>/resize --data-urlencode disk=scsi0 --data-urlencode size=64G &&
@@ -755,7 +778,7 @@ sudo -n qm create $VMID \
     --boot "order=scsi0;ide2" \
     --ostype l26 &&
   sudo -n qm start $VMID &&
-  echo "screendump /tmp/vm-$VMID.ppm" | qm monitor $VMID   # 3. start  4. the screen without a browser (root)
+  echo "screendump /tmp/vm-$VMID.ppm" | sudo -n qm monitor $VMID   # 3. start  4. the screen without a browser (root)
 ```
 
 `order=scsi0;ide2` boots the disk first; an empty disk falls through to the
@@ -984,10 +1007,13 @@ sudo -n pvesh create /nodes/<node>/firewall/rules \
     --action ACCEPT --enable 1 --type in --source 192.168.50.0/24 \
     --dest 192.168.50.0/24 --dport 22 --proto tcp &&
 
-# The rule must be listed, enabled. This can't tell whether it covers the
-# address YOU connect from: check that, and arm a revert, before pasting.
+# The rule must be listed: enabled, inbound, ACCEPT, tcp 22, from that subnet.
+# This can't tell whether it covers the address YOU connect from: check that,
+# and arm a revert (below), before pasting.
 rules=$(sudo -n pvesh get /nodes/<node>/firewall/rules --output-format json) &&
-tr '}' '\n' <<<"$rules" | grep '"enable":1' | grep -qF '"source":"192.168.50.0/24"' &&
+python3 -c 'import json,sys; sys.exit(not any(r.get("enable") == 1 and r.get("type") == "in"
+  and r.get("action") == "ACCEPT" and r.get("proto") == "tcp" and str(r.get("dport")) == "22"
+  and r.get("source") == "192.168.50.0/24" for r in json.loads(sys.argv[1])))' "$rules" &&
 
 # Switches live under /options. The datacenter switch is the master: node and
 # VM rules are not enforced while it is off (the default).
@@ -999,8 +1025,20 @@ sudo -n pvesh set /nodes/<node>/qemu/<vmid>/firewall/options --enable 1
 **Default behavior on a fresh PVE install:** firewall is OFF by default at the
 datacenter level. Once enabled, the default input policy is DROP, with SSH (22)
 and the web UI (8006) allowed from the auto-detected `local_network` alias
-(`pve-firewall localnet` shows it). Enabling it is a lockout risk: arm the
-dead-man revert above first. See
+(`pve-firewall localnet` shows it). Enabling it is a lockout risk. The
+network revert above restores `/etc/network/interfaces` only and does nothing
+for the firewall, so arm a firewall one as root first, and stop it only after
+you have reconnected (Mode B can't: `systemd-run` is not in its sudoers, so
+the user arms it):
+
+```bash
+run=$(date +%s)-$$ &&
+ssh root@<host> "systemd-run --unit=fw-revert-$run --on-active=120 --timer-property=AccuracySec=1s \
+  /usr/bin/pvesh set /cluster/firewall/options --enable 0" && echo "armed: fw-revert-$run"
+# ...enable the firewall, reconnect, then:  ssh root@<host> systemctl stop fw-revert-$run.timer
+```
+
+See
 `references/firewall-basics.md` for the full cluster/node/VM firewall
 hierarchy.
 
@@ -1009,8 +1047,8 @@ hierarchy.
 If the host is in a cluster:
 
 ```bash
-# Cluster status
-sudo -n pvecm status
+# Cluster status (pvecm is not in the Mode B sudoers; the API has the same view)
+sudo -n pvesh get /cluster/status
 
 # Nodes in the cluster
 sudo -n pvesh get /nodes
@@ -1096,10 +1134,10 @@ self-diagnose. Prevention beats recovery:
 1. Always `df -h <target>` before a bulk write. If free space is close to
    what you're about to write, stop and ask.
 2. When writing sudoers for a new agent, include observation tools:
-   `/usr/bin/du`, `/usr/bin/find`, `/usr/bin/df`, `/usr/bin/ls` with
-   reasonable arg patterns. The blast radius of "can observe disk usage"
-   is zero; the operational cost of "agent can't see why disk is full" is
-   real.
+   `/usr/bin/du`, `/usr/bin/df`, `/usr/bin/ls` with reasonable arg
+   patterns. `find *` helps too, but its `-exec` runs any command as root:
+   the shipped template includes it, which is one reason that allowlist is
+   root-equivalent. The cost of "agent can't see why disk is full" is real.
 3. Recovery path if already full: ask the user (as root) to run
    `du -sh /* | sort -h | tail -10` — single paste, very reliable.
 
@@ -1163,16 +1201,14 @@ the disk first. Change the boot order with
 
 ### 11. The agent has to ship a multi-line script to the Proxmox host
 
-`scp` works once you have SSH access, but the dropped script may land
-owned by the agent user with restrictive perms — root can't execute it.
-Self-install perms at the top of the script:
+`scp` works once you have SSH access. Run the copy with `bash /tmp/script.sh`:
+that needs only read access, so file owner and mode don't matter, and root
+can read anything. Running it as `./script.sh` needs the execute bit as well.
 
-```bash
-#!/bin/bash
-[[ "$EUID" -ne 0 ]] && exec sudo "$0" "$@"
-```
-
-This way `bash /tmp/script.sh` works regardless of how it got there.
+Mode A (root SSH): `ssh root@<host> bash /tmp/script.sh`. Mode B: the
+allowlist doesn't include `bash`, by design, so the agent can't run a script
+as root. Give the user the path and let them run it, or split it into
+allowed commands.
 
 ### 12. Boot disk wiped by mistake
 
@@ -1447,7 +1483,7 @@ OpenClaw notes:
   by the registry on install.
 - The skill must have `name:` and `description:` in the frontmatter.
   Description is shown to the agent and in slash-command discovery —
-  keep it under 160 chars for OpenClaw (we're at 722, which is fine
+  keep it under 160 chars for OpenClaw (we're at 769, which is fine
   for the canonical SKILL.md; the auto-discovery only uses the first
   line of the description).
 - `openclaw skills list` shows the loaded skills. Source column will

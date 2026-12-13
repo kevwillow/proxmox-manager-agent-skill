@@ -33,7 +33,8 @@ doc() { { echo "HOME='$T'"; echo "$3"; block "$1" "$2"; } >"$T/doc"; run "$T/doc
 
 ## The disk script must never offer to wipe the boot drive.
 sed -e 's/\[\[ \$EUID -ne 0 \]\]/false/' -e 's/\[\[ ! -b "\$TARGET_DRIVE" \]\]/false/' \
-  -e "s#/etc/fstab#$T/fstab#g" "$R/scripts/add-nvme-storage.sh" >"$T/add.sh"
+  -e "s#/etc/fstab#$T/fstab#g" -e "s#/etc/pve/storage.cfg#$T/storage.cfg#g" \
+  "$R/scripts/add-nvme-storage.sh" >"$T/add.sh"
 disks() {
   fresh
   stub lsblk 'case "$*" in
@@ -88,14 +89,18 @@ stub umount "rm -f $T/up"'
 partition_run() {
   disks; eval "$MOUNTS"
   echo '# original' >"$T/fstab"; : >"$T/up"
+  [[ -n "${CFG-}" ]] || printf 'dir: local\n\tpath /var/lib/vz\n' >"$T/storage.cfg"
   stub blkid "$2"; stub mount "$1"
   stub pvesm 'echo "pvesm $*" >>"$LOG"'
-  printf "BOOTSERIAL\n/dev/zznew\nyes\n$3\n/mnt/zz\n$4\n\n\n" | PATH="$T/bin:$PATH" bash "$T/add.sh" >"$T/out" 2>&1
+  printf "BOOTSERIAL\n/dev/zznew\nyes\n$3\n/mnt/zz\n$4\n$5\n\n\n" | PATH="$T/bin:$PATH" bash "$T/add.sh" >"$T/out" 2>&1
 }
 partition_run 'exit 0' 'echo 1111-2222' 1 store
 check "disk: a broken fstab line is not 'verified'" "$(said 'mounts verified')" 0
 check "disk: a broken fstab line is not registered" "$(logged '^pvesm add')" 0
 check "disk: a broken fstab line is taken out again" "$(grep -c UUID "$T/fstab")" 0
+printf 'dir: local\n\tpath /var/lib/vz\n\ndir: store\n\tpath /mnt/zz1\n' >"$T/storage.cfg"
+CFG=1 partition_run 'exit 0' 'echo 1111-2222' 1 store
+check "disk: a storage name already in use is refused before fstab is touched" "$(said "storage 'store' already exists")$(grep -c UUID "$T/fstab")$(logged '^mkfs')" 100
 partition_run 'exit 0' 'echo 1111-2222' 1 store
 check "disk: a name without a digit gets no 'p'" "$(said 'mkfs.ext4 -L store /dev/zznew1$')" 1
 partition_run 'exit 0' 'case "$*" in *2) exit 2;; esac; echo 1111-2222' 2 'one two'
@@ -104,13 +109,13 @@ check "disk: unreadable second partition leaves fstab as it was" "$(grep -c UUID
 ## pve_api and pve_wait
 fresh
 stub curl 'echo "{\"data\":null}"; case " $* " in *" --fail-with-body "*) exit 22;; esac; exit 0'
-echo token >"$T/tok"; echo pin >"$T/pin"
+echo 'a@pve!t=token' >"$T/tok"; echo sha256//pin >"$T/pin"
 (export PVE_HOST=h PVE_TOKEN_FILE=$T/tok PVE_PIN_FILE=$T/pin PATH=$T/bin:$PATH
   source "$R/scripts/pve-api.sh"; pve_api POST /x >/dev/null 2>&1)
 check "pve_api: refused write is non-zero" "$(nonzero $?)" yes
 fresh
 stub curl 'echo "$*" >>"$LOG"'
-echo SECRETTOKEN >"$T/tok"
+echo 'PVEAPIToken=a@pve!t=SECRETTOKEN' >"$T/tok"
 (export PVE_HOST=h PVE_TOKEN_FILE=$T/tok PVE_PIN_FILE=$T/pin PATH=$T/bin:$PATH
   source "$R/scripts/pve-api.sh"; pve_api GET /x >/dev/null 2>&1)
 check "pve_api: token is not in curl's arguments" "$(logged SECRETTOKEN)" 0
@@ -135,7 +140,7 @@ pve_task() { echo "api $*" >>"$LOG"; return 1; }
 pve_wait() { return 1; }; pve_vm_ip() { return 2; }
 ssh() { echo "ssh $*" >>"$LOG"; }'
 fresh
-doc SKILL.md '/9000/template' "$REFUSE"
+doc SKILL.md '/8900/template' "$REFUSE"
 check "template: refused step stops resize, convert, start" "$(logged 'resize|/template|status/start')" 0
 fresh
 doc SKILL.md 'newid=<vmid> --data-urlencode name=<name>' "$REFUSE"
@@ -259,20 +264,73 @@ check "iso: same size, different bytes is not verified" "$(nonzero $rc)" yes
 check "iso: that test reached the copy" "$([[ -e $T/dst/template/iso/a.iso ]] && echo yes)" yes
 
 fresh
-stub visudo 'exit 0'; stub chown 'exit 0'; stub id 'exit 0'
+stub visudo 'exit 0'; stub install 'cp "${@: -2:1}" "${@: -1}"'; stub id 'exit 0'
 stub sudo 'case "$*" in *"qm list"*) exit 1;; esac; exit 0'
 sed -e "s#/etc/sudoers.d/zen-agent#$T/sudoers#g" -e "s#^SUDOERS_SRC=.*#SUDOERS_SRC=$R/templates/zen-agent-sudoers#" \
   "$R/templates/install-sudoers.sh" >"$T/sudoers.sh"
 run "$T/sudoers.sh"; rc=$?
 check "sudoers: rules listed but qm denied is non-zero" "$(nonzero $rc)" yes
 
+## install.sh, into a throwaway home (one with a quote in its name).
+inst() { H="$T/ho'me"; HOME=$H bash "$R/install.sh" "$@" >"$T/out" 2>&1; }
+rm -rf "$T/ho'me"; mkdir -p "$T/ho'me/.openclaw" "$T/ho'me/.claude" "$T/ho'me/.cursor"; echo '{"workspace":"/nonexistent"}' >"$T/ho'me/.openclaw/openclaw.json"
+inst; rc=$?
+check "install: default run without OpenClaw exits zero" "$rc" 0
+check "install: cursor, last in the list, is installed" "$([[ -f "$T/ho'me/.cursor/skills/proxmox-manager-agent/SKILL.md" ]] && echo yes)" yes
+check "install: an agent this machine lacks is skipped, not created" "$(said '\[hermes\].*Skipped')$([[ -e "$T/ho'me/.hermes" ]] && echo made)" 1
+check "install: OpenClaw is skipped, not created" "$(said '\[openclaw\] Skipped')$([[ -e "$T/ho'me/.openclaw/workspace" ]] && echo made)" 1
+echo old >"$T/ho'me/.claude/skills/proxmox-manager-agent/scripts/removed-upstream.sh"
+inst --agent claude
+check "install: a re-install drops files removed upstream" "$([[ -e "$T/ho'me/.claude/skills/proxmox-manager-agent/scripts/removed-upstream.sh" ]] && echo kept || echo gone)" gone
+mkdir -p "$T/realmv"; ln -sf "$(command -v mv)" "$T/realmv/mv"
+stub mv 'case "$1" in *.new.*) exit 1;; esac; exec "'"$T"'/realmv/mv" "$@"'
+PATH="$T/bin:$PATH" inst --agent claude; rc=$?
+check "install: a failed swap is non-zero and puts the old copy back" "$(nonzero $rc)$([[ -f "$T/ho'me/.claude/skills/proxmox-manager-agent/SKILL.md" ]] && echo kept)" yeskept
+rm -f "$T/bin/mv"
+inst --agent openclaw; rc=$?
+check "install: OpenClaw asked for by name but missing is non-zero" "$(nonzero $rc)" yes
+rm -rf "$T/ho'me/.codex"
+inst --agent codex,nosuch; rc=$?
+check "install: an unknown agent stops before anything is installed" "$(nonzero $rc)$([[ -e "$T/ho'me/.codex" ]] && echo made)" yes
+inst --agent; rc=$?
+check "install: --agent with no value is a clean error" "$(nonzero $rc)$(said 'needs a value')" yes1
+
+## proximo-token-setup.sh, with every PVE command a stand-in.
+tok_run() {  # tok_run TEMPLATE_IDS EXPIRE_HOURS TOKEN-CREATE-STUB
+  fresh
+  sed -e "s#/root/#$T/#g" -e "0,/^TEMPLATE_IDS=/s#^TEMPLATE_IDS=.*#TEMPLATE_IDS=\"$1\"#" \
+    -e "0,/^WRITE_EXPIRE_HOURS=/s#^WRITE_EXPIRE_HOURS=.*#WRITE_EXPIRE_HOURS=$2#" \
+    "$R/templates/proximo-token-setup.sh" >"$T/tok.sh"
+  stub pvesh 'case "$*" in
+"get /access/users/proximo@pve/token/"*) exit 2;;
+"get /pools --poolid templates"*) echo "[{\"members\":[{\"vmid\":9000}]}]";;
+"get /pools --poolid agent"*) echo "[{\"members\":[]}]";;
+"set /pools/templates"*) echo "pvesh $*" >>"$LOG";;
+"create /access/users/"*) echo "pvesh $*" >>"$LOG"; '"$3"';;
+*) exit 0;; esac'
+  stub pveum 'echo "$*" >>"${LOG%/*}/pveum.log"; case "$*" in "acl list"*) echo "[]";; esac; exit 0'
+  rm -f "$T/pveum.log"
+  rm -f "$T"/proximo-*.token*
+  run "$T/tok.sh"
+}
+tok_run '9000, 9002,9001 ,9002' 08 'echo "{\"value\":\"sek\"}"'; rc=$?
+check "token setup: spaced IDs and hours 08 run through" "$rc" 0
+check "token setup: hours 08 give the write token an expiry" "$(logged '^pvesh create .*/token/write .*--expire [1-9]')" 1
+check "token setup: only missing templates added, once each" "$(logged '^pvesh set /pools/templates --vms 9001,9002$')" 1
+check "token setup: token file holds user!name=secret" "$(cat "$T/proximo-write.token")" 'proximo@pve!write=sek'
+tok_run '' 0 'exit 1'; rc=$?
+check "token setup: a failed create is non-zero" "$(nonzero $rc)" yes
+check "token setup: and leaves no token file" "$(compgen -G "$T/proximo-*" | wc -l)" 0
+tok_run '' 0 'echo "{\"value\":"'; rc=$?
+check "token setup: a created token whose secret was lost is removed" "$(nonzero $rc)$(grep -c 'token remove proximo@pve read' "$T/pveum.log" 2>/dev/null)" yes1
+
 ## Controls: with every step working, the same blocks do their job.
 OK='pve_api() { echo "api $*" >>"$LOG"; echo "{\"data\":{}}"; }
 pve_task() { echo "api $*" >>"$LOG"; }; pve_vm_ip() { echo ip; }
 ssh() { echo "ssh $*" >>"$LOG"; }'
 fresh; mkdir -p "$T/.ssh" "$T/.config/pve"; echo 'ssh-ed25519 AAAA k' >"$T/.ssh/id_ed25519.pub"
-doc SKILL.md '/9000/template' "HOME='$T'; $OK"
-check "template: good run converts" "$(logged '/9000/template')" 1
+doc SKILL.md '/8900/template' "HOME='$T'; $OK"
+check "template: good run converts" "$(logged '/8900/template')" 1
 fresh; doc SKILL.md '# 4a.' "$OK"
 check "clone 4a: good run starts" "$(logged 'status/start')" 1
 fresh; doc SKILL.md '# 4b.' "$REFUSE"
@@ -337,6 +395,16 @@ check "bootstrap: saved token deletes the response" "$([[ -e $T/token-response.j
 
 partition_run "touch $T/up" 'echo 1111-2222' 1 store
 check "disk: mounted partition is registered" "$(logged '^pvesm add')" 1
+partition_run "touch $T/up" 'echo 1111-2222' 1 store iso,backup
+check "disk: the content types asked for are registered" "$(logged '^pvesm add dir store --content iso,backup ')" 1
+partition_run "touch $T/up" 'echo 1111-2222' 1 a-name-over-16-chars
+check "disk: a name too long for an ext4 label is refused before fstab" "$(logged '^pvesm')$(grep -c UUID "$T/fstab")" 00
+for bad in '/mnt/../etc' '/mnt/my data' '/mnt/'; do
+  disks; eval "$MOUNTS"; echo '# original' >"$T/fstab"; : >"$T/up"
+  stub blkid 'echo 1111-2222'; stub mount "touch $T/up"; stub pvesm 'echo "pvesm $*" >>"$LOG"'
+  printf "BOOTSERIAL\n/dev/zznew\nyes\n1\n$bad\nstore\n\n\n\n" | PATH="$T/bin:$PATH" bash "$T/add.sh" >"$T/out" 2>&1
+  check "disk: mount prefix '$bad' is refused" "$(said 'must be /mnt/<name>')$(grep -c UUID "$T/fstab")" 10
+done
 
 (set -euo pipefail
   source "$R/scripts/pve-api.sh"
@@ -453,6 +521,14 @@ check "iso: failed storage listing is non-zero" "$(nonzero $rc)" yes
 check "iso: that test reached the copy of a readable file" "$([[ -e $T/dst/template/iso/a.iso ]] && echo yes)" yes
 iso_run 'exit 0' ''; rc=$?
 check "iso: control, all working exits zero" "$rc" 0
+echo OLD >"$T/dst/template/iso/a.iso"
+fresh
+stub mountpoint 'exit 0'
+stub findmnt 'case "$*" in "-no SOURCE /") echo boot;; *"-no SOURCE"*) echo data;; *"-no TARGET"*) echo "$SRC";; esac; exit 0'
+stub cp 'echo "cp $*" >>"$LOG"'
+echo y | SRC=$T/src DST=$T/dst PATH="$T/bin:$PATH" bash "$T/iso.sh" /dev/zz "$T/dst" >"$T/out" 2>&1; rc=$?
+check "iso: an ISO already in the target is refused" "$(nonzero $rc)" yes
+check "iso: nothing is copied over it" "$(logged '^cp')$(cat "$T/dst/template/iso/a.iso")" 0OLD
 
 for g in '100 qm set 100 --boot order=scsi0' '103 --ide3 iso:iso/virtio-win'; do
   fresh
@@ -462,7 +538,7 @@ for g in '100 qm set 100 --boot order=scsi0' '103 --ide3 iso:iso/virtio-win'; do
 done
 
 fresh
-stub visudo 'exit 0'; stub chown 'exit 0'; stub id 'exit 0'
+stub visudo 'exit 0'; stub install 'cp "${@: -2:1}" "${@: -1}"'; stub id 'exit 0'
 stub sudo 'case "$*" in *" -l") for i in $(seq 35); do echo rule; /bin/sleep 0.01; done;; esac; exit 0'
 sed "s#$T/sudoers#$T/sudoers-long#g" "$T/sudoers.sh" >"$T/long.sh"   # its own destination file
 run "$T/long.sh"; rc=$?
@@ -495,11 +571,11 @@ check "sudoers step: failed copy runs nothing" "$(logged '^ssh')" 0
 
 # PVE creates a rule disabled unless told otherwise (measured).
 n=$(cat "$R/SKILL.md" "$R"/references/*.md | awk '{ while (sub(/\\$/, "")) { getline next_line; $0 = $0 next_line } print }' |
-  grep -E 'pvesh create [^ ]*firewall/(rules|groups/[^ ]+/rules)' | grep -vc -- '--enable 1')
+  grep -E 'pvesh create [^ ]*firewall/(rules|groups/[^ ]+)' | grep -vc -- '--enable 1')
 check "firewall: every rule a recipe creates is enabled" "$n" 0
 
 dl=$(grep -n 'storage/local/download-url' "$R/SKILL.md" | cut -d: -f1)
-put=$(grep -n 'content=vztmpl,iso,import' "$R/SKILL.md" | cut -d: -f1)
+put=$(grep -n 'PUT /storage/local' "$R/SKILL.md" | cut -d: -f1)
 check "template: import is enabled before the download" "$((put < dl))" 1
 
 fresh
@@ -515,7 +591,12 @@ doc SKILL.md 'Add a rule to allow SSH' ''
 check "firewall: not switched on without the rule in the list" "$(logged 'options --enable 1')" 0
 fresh
 stub sudo '[ "$1" = -n ] && shift; exec "$@"'
-stub pvesh 'echo "pvesh $*" >>"$LOG"; [ "$1" != get ] || echo "[{\"action\":\"ACCEPT\",\"enable\":1,\"source\":\"192.168.50.0/24\"}]"'
+stub pvesh 'echo "pvesh $*" >>"$LOG"; [ "$1" != get ] || echo "[{\"action\":\"DROP\",\"type\":\"in\",\"proto\":\"tcp\",\"dport\":\"80\",\"enable\":1,\"source\":\"192.168.50.0/24\"}]"'
+doc SKILL.md 'Add a rule to allow SSH' ''
+check "firewall: another rule from that subnet does not count" "$(logged 'options --enable 1')" 0
+fresh
+stub sudo '[ "$1" = -n ] && shift; exec "$@"'
+stub pvesh 'echo "pvesh $*" >>"$LOG"; [ "$1" != get ] || echo "[{\"action\":\"ACCEPT\",\"type\":\"in\",\"proto\":\"tcp\",\"dport\":\"22\",\"enable\":1,\"source\":\"192.168.50.0/24\"}]"'
 doc SKILL.md 'Add a rule to allow SSH' ''
 check "firewall: good run switches on" "$([[ $(logged 'options --enable 1') -ge 1 ]] && echo yes)" yes
 check "firewall: no write to a path with no set" "$(grep -E 'pvesh set [^ ]*/firewall( |$)' "$R/references/firewall-basics.md" | grep -vc "No 'set'\|without\|^Every switch")" 0

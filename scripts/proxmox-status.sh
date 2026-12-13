@@ -48,7 +48,7 @@ show $SUDO pvesh get /version
 
 echo
 echo "=== Node resources ==="
-show $SUDO pvesh get "/nodes/$(hostname)/status"
+show $SUDO pvesh get "/nodes/$(hostname -s)/status"   # PVE node names are the short name
 
 echo
 echo "=== Storage pools ==="

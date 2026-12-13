@@ -51,9 +51,7 @@ else
 fi
 
 # 3. Install
-cp "$SUDOERS_SRC" "$SUDOERS_DST"
-chmod 0440 "$SUDOERS_DST"
-chown root:root "$SUDOERS_DST"
+install -m 0440 -o root -g root "$SUDOERS_SRC" "$SUDOERS_DST"
 echo "Installed: $SUDOERS_DST (0440, root:root)"
 
 # 4. Final validate of the installed file
@@ -94,11 +92,12 @@ echo "   printf 'from=\"<agent-ip>\",restrict,pty %s\\n' '<contents of <agent>-<
 echo "   chown $AGENT_USER: /home/$AGENT_USER/.ssh/authorized_keys; chmod 600 /home/$AGENT_USER/.ssh/authorized_keys"
 echo
 echo "2. Test SSH + sudo from the agent host:"
-echo "   ssh $AGENT_USER@<host> 'sudo -n qm list'"
+echo "   ssh -o IdentitiesOnly=yes -i ~/.ssh/<agent>-<host> $AGENT_USER@<host> 'sudo -n qm list'"
 echo
 echo "3. Install the sshd Match block:"
-echo "   cp 99-zen-agent-sshd.conf /etc/ssh/sshd_config.d/"
-echo "   sshd -t && systemctl reload ssh"
+echo "   C=/etc/ssh/sshd_config.d/99-zen-agent-sshd.conf"
+echo "   test ! -e \$C && install -m 644 $(cd "$(dirname "$0")" && pwd)/99-zen-agent-sshd.conf \$C &&"
+echo "     { sshd -t && systemctl reload ssh || { rm -f \$C; echo 'sshd -t failed; removed'; }; }"
 echo
 echo "4. Verify the audit trail (PVE 9 has no /var/log/auth.log; it logs to the journal):"
 echo "   journalctl _COMM=sudo -n 20      # every sudo command"

@@ -133,8 +133,12 @@ The same engine runs from a shell: `proximo-core pve GET /cluster/resources`.
 A mutation there runs only with `--confirm`; without it the plan is printed and
 the exit code is 3 (an explicit `--plan` exits 0). Read `--plan` first, then repeat the call with `--confirm`.
 
-For a restore test follow `runbooks/restore_test.md`, for a change to a VM
-`runbooks/snapshot_change.md`, and for a new dev VM `runbooks/clone_dev_vm.md`.
+For a restore test follow `runbooks/restore_test.md` (a container:
+`runbooks/ct_restore_test.md`), for a change to a VM `runbooks/snapshot_change.md`,
+for a new dev VM `runbooks/clone_dev_vm.md`, and to remove a guest
+`runbooks/decommission_guest.md`. Read-only checks: `backup_coverage.md`,
+`backup_failures.md`, `storage_capacity.md`, `cert_expiry.md`,
+`snapshot_hygiene.md` and `update_check.md`, all in `runbooks/`.
 Through Proximo the guest agent's network-get-interfaces answer is cut on a
 normal guest (its one `result` key is over the 1152-byte read cap, measured on
 0.56.0), so take a DHCP address from the DHCP server or give a static one. To have Proximo serve them as prompts, point `PROXIMO_RUNBOOKS_DIR` at that folder.

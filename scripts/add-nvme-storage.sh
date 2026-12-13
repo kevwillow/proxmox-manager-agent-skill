@@ -1,10 +1,11 @@
 #!/bin/bash
-# proxmox-add-nvme-storage.sh — wipe, partition, format, mount, and register
+# add-nvme-storage.sh — wipe, partition, format, mount, and register
 # a new NVMe drive as Proxmox storage. User-driven for destructive steps;
 # the agent verifies after each step.
 #
-# This script intentionally does NOT run fdisk, mkfs, or pvesm add
-# without human confirmation at each step. The pipeline is:
+# This script never runs fdisk or mkfs itself: it prints them for the user.
+# It writes /etc/fstab and runs pvesm add only after the user has answered
+# every question up front. The pipeline is:
 #
 #   1. List all drives with identity (user verifies target by serial)
 #   2. User runs fdisk (split pattern: 1 partition, or 2 partitions)
@@ -14,7 +15,7 @@
 #   6. Script registers with pvesm
 #
 # Usage (as root on the Proxmox host):
-#   bash proxmox-add-nvme-storage.sh
+#   bash add-nvme-storage.sh
 #
 # The script prompts for everything it needs, and only takes a blank disk.
 
@@ -33,7 +34,7 @@ echo "Before continuing, identify the BOOT DRIVE by serial."
 echo "It will have /boot/efi and LVM volumes (pve-root, pve-swap, pve-data)."
 echo "Mark that serial as OFF-LIMITS — this script must NEVER touch it."
 echo
-read -p "Enter the BOOT DRIVE SERIAL to exclude: " BOOT_SERIAL
+read -r -p "Enter the BOOT DRIVE SERIAL to exclude: " BOOT_SERIAL
 # sysfs pads NVMe serials and has none for SATA, so ask lsblk and ignore spaces.
 squash() { tr -d '[:blank:]' <<<"$1"; }
 BOOT_KEY=$(squash "$BOOT_SERIAL")
@@ -64,7 +65,7 @@ while IFS= read -r name; do
 done < <(lsblk -dn -o NAME)
 
 echo
-read -p "Enter the TARGET drive (e.g. /dev/nvme2n1): " TARGET_DRIVE
+read -r -p "Enter the TARGET drive (e.g. /dev/nvme2n1): " TARGET_DRIVE
 if [[ ! -b "$TARGET_DRIVE" ]]; then
     echo "ERROR: $TARGET_DRIVE is not a block device"
     exit 1
@@ -105,30 +106,50 @@ if [[ $(wc -l <<<"$TARGET_TREE") -ne 1 || -n "$TARGET_SIGS" || "$TARGET_USE" =~ 
     echo "This script only sets up blank disks. If this one is disposable, the user must clear it by hand first."
     exit 1
 fi
-read -p "Confirm wipe of $TARGET_DRIVE? [yes/NO] " CONFIRM
+read -r -p "Set up $TARGET_DRIVE? The steps below erase it. [yes/NO] " CONFIRM
 if [[ "$CONFIRM" != "yes" ]]; then
     echo "Aborted."
     exit 1
 fi
 
 echo
-read -p "Partition count (1 for single pool, 2 to split): " PARTITION_COUNT
+read -r -p "Partition count (1 for single pool, 2 to split): " PARTITION_COUNT
 if [[ "$PARTITION_COUNT" != "1" && "$PARTITION_COUNT" != "2" ]]; then
     echo "ERROR: partition count must be 1 or 2"
     exit 1
 fi
 
 echo
-read -p "Mount point prefix (e.g. /mnt/data): " MOUNT_PREFIX
-if [[ ! "$MOUNT_PREFIX" =~ ^/mnt/ ]]; then
-    echo "ERROR: mount point must start with /mnt/"
+read -r -p "Mount point prefix (e.g. /mnt/data; partition N mounts on <prefix>N): " MOUNT_PREFIX
+# One plain name under /mnt: no spaces (they split an fstab line), no .., no extra /.
+if [[ ! "$MOUNT_PREFIX" =~ ^/mnt/[A-Za-z0-9_-][A-Za-z0-9._-]*$ ]]; then
+    echo "ERROR: mount point must be /mnt/<name>, using letters, digits, . _ -"
     exit 1
 fi
 
-read -p "Proxmox storage names (space-separated, e.g. 'data-a data-b'): " PVE_NAMES_RAW
+read -r -p "Proxmox storage names (space-separated, e.g. 'data-a data-b'): " PVE_NAMES_RAW
 read -ra PVE_STORAGE_NAMES <<< "$PVE_NAMES_RAW"
 if [[ "${#PVE_STORAGE_NAMES[@]}" != "$PARTITION_COUNT" ]]; then
     echo "ERROR: need $PARTITION_COUNT storage name(s), got ${#PVE_STORAGE_NAMES[@]}"
+    exit 1
+fi
+# Each name is a PVE storage ID and the ext4 label, which holds 16 bytes.
+for NAME in "${PVE_STORAGE_NAMES[@]}"; do
+    if [[ ! "$NAME" =~ ^[a-z][a-z0-9._-]{0,14}[a-z0-9]$ ]]; then
+        echo "ERROR: '$NAME' must be 2-16 characters: lowercase letters, digits, . _ -, starting with a letter"
+        exit 1
+    fi
+    # Check now, before anything is written, so a taken name can't fail pvesm add at the end.
+    if ! awk -v n="$NAME" '$1 ~ /:$/ && $2 == n {f=1} END {exit f}' /etc/pve/storage.cfg; then
+        echo "ERROR: storage '$NAME' already exists in, or can't be checked against, /etc/pve/storage.cfg. Pick another name."
+        exit 1
+    fi
+done
+
+read -r -p "Content types for the storage [images,rootdir] (add iso, backup, vztmpl as needed): " CONTENT
+CONTENT=${CONTENT:-images,rootdir}
+if [[ ! "$CONTENT" =~ ^(images|rootdir|iso|backup|vztmpl|snippets|import)(,(images|rootdir|iso|backup|vztmpl|snippets|import))*$ ]]; then
+    echo "ERROR: content must be a comma-separated list of images, rootdir, iso, backup, vztmpl, snippets, import"
     exit 1
 fi
 
@@ -243,8 +264,8 @@ echo "=== Step 6: Register with Proxmox ==="
 for i in $(seq 1 "$PARTITION_COUNT"); do
     NAME="${PVE_STORAGE_NAMES[$((i-1))]}"
     MOUNT_DIR="${MOUNT_PREFIX}${i}"
-    echo "pvesm add dir $NAME --content images,rootdir --is_mountpoint yes --path $MOUNT_DIR"
-    pvesm add dir "$NAME" --content images,rootdir --is_mountpoint yes --path "$MOUNT_DIR"
+    echo "pvesm add dir $NAME --content $CONTENT --is_mountpoint yes --path $MOUNT_DIR"
+    pvesm add dir "$NAME" --content "$CONTENT" --is_mountpoint yes --path "$MOUNT_DIR"
 done
 
 echo

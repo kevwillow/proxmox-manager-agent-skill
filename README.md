@@ -290,10 +290,18 @@ proxmox-manager-agent-skill/
 │   ├── 99-zen-agent-sshd.conf  Drop-in sshd Match block
 │   ├── install-sudoers.sh      Install + validate the sudoers file
 │   └── proximo-token-setup.sh  Read + pool-scoped write tokens for an MCP server
-├── runbooks/
+├── runbooks/                   Proximo operator runbooks
+│   ├── backup_coverage.md      Which guests have no recent backup (read-only)
+│   ├── backup_failures.md      Recent backups that failed or warned (read-only)
+│   ├── cert_expiry.md          When node certificates expire (read-only)
 │   ├── clone_dev_vm.md         Build a dev VM from a cloud-init template
-│   ├── restore_test.md         Prove a VM backup, as a Proximo operator runbook
-│   └── snapshot_change.md      Change a VM with a snapshot to fall back on
+│   ├── ct_restore_test.md      Prove a container backup by restoring a copy
+│   ├── decommission_guest.md   Remove a guest for good
+│   ├── restore_test.md         Prove a VM backup by restoring a copy
+│   ├── snapshot_change.md      Change a VM with a snapshot to fall back on
+│   ├── snapshot_hygiene.md     Find old and leftover snapshots
+│   ├── storage_capacity.md     Storage nearly full or overcommitted (read-only)
+│   └── update_check.md         Whether a node can get updates (read-only)
 └── tests/
     ├── checks.test.sh          Offline test: a failed check never reads as success
     └── pve-api.test.sh         Offline test for scripts/pve-api.sh
@@ -306,10 +314,11 @@ The skill layers its safety model:
 1. **Credential scope.** A pool-scoped token (Mode A-narrow) is the only
    layer that actually contains a leaked credential. The admin token and the
    sudoers allowlist are both root-equivalent.
-2. **Agent soft-blocklist.** For irreversible actions like `qm destroy`,
+2. **Agent soft-blocklist** (an instruction, not a control). For irreversible actions like `qm destroy`,
    `qm stop` or a rollback, the agent asks the user first, whatever its
    rights allow.
-3. **Hard agent blocklist.** The agent never runs `mkfs`, `dd` or `fdisk`
+3. **Hard agent blocklist** (an instruction to the agent, like the soft one:
+   nothing on the host enforces it). The agent never runs `mkfs`, `dd` or `fdisk`
    itself. It identifies drives by serial, gives the user the exact command,
    and verifies the result. The API's disk-wiping calls get the same
    confirmation.

@@ -92,7 +92,7 @@ locally.
 ## Revoking a token
 
 ```bash
-pveum user token delete agent@pve t1
+pveum user token remove agent@pve t1
 ```
 
 The token is invalid at once. The user remains. Remove every token before

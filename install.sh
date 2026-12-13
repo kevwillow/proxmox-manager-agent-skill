@@ -7,7 +7,7 @@
 #   ./install.sh --agent hermes           # install for Hermes only
 #   ./install.sh --agent hermes,claude    # install for multiple agents
 #   ./install.sh --agent all              # explicit "all"
-#   ./install.sh --agent claude --prefix /opt   # install to /opt/<user>/.claude/skills/...
+#   ./install.sh --agent claude --prefix /opt   # install to /opt/.claude/skills/... (not OpenClaw: see next line)
 #   ./install.sh --openclaw-workspace /path/to/openclaw/workspace  # override OpenClaw path
 #   ./install.sh --uninstall              # remove from all agents
 #   ./install.sh --uninstall --agent hermes  # remove from one agent
@@ -25,6 +25,10 @@
 #   SKILL.md                              -> the skill itself
 #   references/, scripts/, templates/, runbooks/ -> supporting files
 #   README.md is NOT installed (skill loaders don't need it)
+#   A re-install replaces the old copy whole, so files removed upstream go too.
+#
+# With no --agent, an OpenClaw that isn't set up is skipped with a note; the
+# other agents still install. Any agent that fails makes the exit status 1.
 
 set -euo pipefail
 
@@ -32,6 +36,7 @@ set -euo pipefail
 AGENTS="hermes,claude,codex,opencode,openclaw,cursor"
 ACTION="install"
 PREFIX="$HOME"
+EXPLICIT_AGENTS=0
 
 # Try to auto-detect the actual OpenClaw workspace from its config.
 # Falls back to the default path if not configured or the config isn't readable.
@@ -39,7 +44,8 @@ PREFIX="$HOME"
 # "agents.defaults.workspace", "agents.<name>.workspace".
 OPENCLAW_WORKSPACE=""
 if [[ -f "$HOME/.openclaw/openclaw.json" ]]; then
-    detected=$(python3 -c "
+    # The path goes in as an argument, never into the Python source.
+    detected=$(python3 -c '
 import json, sys
 def find_ws(obj):
     if isinstance(obj, dict):
@@ -56,14 +62,14 @@ def find_ws(obj):
                 return r
     return None
 try:
-    with open('$HOME/.openclaw/openclaw.json') as f:
+    with open(sys.argv[1]) as f:
         cfg = json.load(f)
     ws = find_ws(cfg)
     if ws:
         print(ws)
 except Exception:
     pass
-" 2>/dev/null)
+' "$HOME/.openclaw/openclaw.json" 2>/dev/null) || detected=""
     if [[ -n "$detected" && -d "$detected" ]]; then
         OPENCLAW_WORKSPACE="$detected"
     fi
@@ -73,13 +79,21 @@ OPENCLAW_WORKSPACE="${OPENCLAW_WORKSPACE:-$HOME/.openclaw/workspace}"
 # --- Parse args ---
 while [[ $# -gt 0 ]]; do
     case "$1" in
-        --agent)   AGENTS="$2"; shift 2 ;;
-        --prefix)  PREFIX="$2"; shift 2 ;;
-        --openclaw-workspace) OPENCLAW_WORKSPACE="$2"; shift 2 ;;
+        --agent|--prefix|--openclaw-workspace)
+            if [[ $# -lt 2 || -z "$2" ]]; then
+                echo "ERROR: $1 needs a value" >&2
+                exit 1
+            fi
+            case "$1" in
+                --agent)  AGENTS="$2"; EXPLICIT_AGENTS=1 ;;
+                --prefix) PREFIX="$2" ;;
+                *)        OPENCLAW_WORKSPACE="$2" ;;
+            esac
+            shift 2 ;;
         --uninstall) ACTION="uninstall"; shift 1 ;;
         --list)    ACTION="list"; shift 1 ;;
         -h|--help)
-            sed -n '2,30p' "$0"
+            sed -n '2,32p' "$0"
             exit 0 ;;
         *)
             echo "ERROR: unknown arg: $1" >&2
@@ -109,8 +123,11 @@ agent_path() {
     esac
 }
 
-# --- Split agent list ---
+# --- Split agent list, and check every name before touching anything ---
 IFS=',' read -ra AGENT_LIST <<< "$AGENTS"
+for agent in "${AGENT_LIST[@]}"; do
+    agent_path "$agent" >/dev/null || exit 1
+done
 
 # --- Resolve repo root (this script's directory) ---
 REPO_ROOT="$(cd "$(dirname "$0")" && pwd)"
@@ -133,37 +150,52 @@ do_install() {
     local target
     target="$(agent_path "$agent")" || return 1
 
-    # For OpenClaw, the workspace is at $OPENCLAW_WORKSPACE/skills/
-    # Make sure the workspace exists; create it if missing.
+    # OpenClaw's workspace is made by `openclaw onboard`; don't invent one.
     if [[ "$agent" == "openclaw" && ! -d "$OPENCLAW_WORKSPACE" ]]; then
         echo "[$agent] Workspace not found at $OPENCLAW_WORKSPACE"
         echo "[$agent] Run 'openclaw onboard' first, or pass --openclaw-workspace to specify another path."
+        if [[ $EXPLICIT_AGENTS -eq 0 ]]; then
+            echo "[$agent] Skipped."
+            return 0
+        fi
         return 1
+    fi
+
+    # Without --agent, install only for agents this machine has.
+    if [[ $EXPLICIT_AGENTS -eq 0 && "$agent" != "openclaw" && ! -d "${target%/skills/*}" ]]; then
+        echo "[$agent] ${target%/skills/*} not found. Skipped (pass --agent $agent to install anyway)."
+        return 0
     fi
 
     echo "[$agent] Installing to $target ..."
-    mkdir -p "$target/references" "$target/scripts" "$target/templates" "$target/runbooks"
-
-    # SKILL.md is mandatory
-    if [[ ! -f "$SKILL_SRC" ]]; then
-        echo "[$agent] ERROR: $SKILL_SRC not found, skipping"
+    # Build the new copy beside the old one, then swap, so files removed
+    # upstream don't linger and a failed copy leaves the old install intact.
+    local stage="$target.new.$$"
+    rm -rf "$stage"
+    mkdir -p "$stage/references" "$stage/scripts" "$stage/templates" "$stage/runbooks" || return 1
+    if ! { cp "$SKILL_SRC" "$stage/SKILL.md" &&
+           cp -r "$REFS_SRC/." "$stage/references/" &&
+           cp -r "$SCRIPTS_SRC/." "$stage/scripts/" &&
+           cp -r "$TEMPLATES_SRC/." "$stage/templates/" &&
+           cp -r "$RUNBOOKS_SRC/." "$stage/runbooks/"; }; then
+        echo "[$agent] ERROR: copy failed; the old install is unchanged"
+        rm -rf "$stage"
         return 1
     fi
-    cp "$SKILL_SRC" "$target/SKILL.md"
-
-    # references/, scripts/, templates/, runbooks/ — copy if they exist
-    [[ -d "$REFS_SRC" ]]      && cp -r "$REFS_SRC/."      "$target/references/"
-    [[ -d "$SCRIPTS_SRC" ]]   && cp -r "$SCRIPTS_SRC/."   "$target/scripts/"
-    [[ -d "$TEMPLATES_SRC" ]] && cp -r "$TEMPLATES_SRC/." "$target/templates/"
-    [[ -d "$RUNBOOKS_SRC" ]]  && cp -r "$RUNBOOKS_SRC/."  "$target/runbooks/"
-
-    # Make scripts executable
-    if [[ -d "$target/scripts" ]]; then
-        chmod +x "$target/scripts"/*.sh 2>/dev/null || true
+    chmod +x "$stage/scripts"/*.sh "$stage/templates"/*.sh 2>/dev/null || true
+    # Move the old copy aside, not delete it, until the new one is in place.
+    local old="$target.old.$$"
+    rm -rf "$old"
+    if [[ -e "$target" ]] && ! mv "$target" "$old"; then
+        echo "[$agent] ERROR: could not move the old install aside; it is unchanged"
+        rm -rf "$stage"; return 1
     fi
-    if [[ -d "$target/templates" ]]; then
-        chmod +x "$target/templates"/*.sh 2>/dev/null || true
+    if ! mv "$stage" "$target"; then
+        [[ -e "$old" ]] && mv "$old" "$target"
+        echo "[$agent] ERROR: could not put the new copy in place; the old install is back"
+        rm -rf "$stage"; return 1
     fi
+    rm -rf "$old"
 
     echo "[$agent] Installed:"
     echo "  $target/SKILL.md ($(wc -c < "$target/SKILL.md") bytes)"
@@ -217,9 +249,15 @@ do_list() {
 # --- Dispatch ---
 case "$ACTION" in
     install)
+        FAILED=()
         for agent in "${AGENT_LIST[@]}"; do
-            do_install "$agent"
+            do_install "$agent" || FAILED+=("$agent")
         done
+        if [[ ${#FAILED[@]} -gt 0 ]]; then
+            echo
+            echo "FAILED: ${FAILED[*]}. The others installed."
+            exit 1
+        fi
         echo
         echo "Done. Next steps:"
         echo "  1. Restart your agent session so it picks up the new skill"

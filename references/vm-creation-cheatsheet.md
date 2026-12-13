@@ -162,14 +162,14 @@ pct create 200 local:vztmpl/debian-12-standard_12.5-1_amd64.tar.zst \
     --rootfs data:16 \
     --features nesting=1 \
     --unprivileged 1 \
-    --password <bcrypt-or-plaintext> \
+    --ssh-public-keys ~/.ssh/<key>.pub \
     --start 1 &&
 [ "$(pct status 200)" = "status: running" ]
 ```
 
-The `--password` value, if not a bcrypt hash, must be wrapped in
-single quotes and passed literally — Proxmox warns but accepts plain
-text passwords for LXC.
+Use a key, not `--password`: `pct create` takes the password only on its
+command line, where the process list shows it. If the container needs one,
+set it afterwards with `pct exec 200 -- passwd`.
 
 ## Useful follow-up commands
 

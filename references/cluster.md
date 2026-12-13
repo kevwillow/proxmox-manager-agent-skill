@@ -7,11 +7,9 @@ cluster operations safely.
 
 ## Single-node vs cluster
 
-A "cluster" can be just one node — running `pvecm create` on a fresh
-install is required even if you don't plan to add more nodes. This is
-because some PVE features (replication, HA) require cluster mode. The
-single-node case is operationally identical to a non-clustered PVE for
-most purposes.
+A single node does not need `pvecm create`: a standalone PVE install works
+without corosync. Create a cluster only when you are about to add a second
+node. Replication and HA need more than one node anyway.
 
 ## Adding a node to an existing cluster
 
@@ -39,14 +37,18 @@ pvecm nodes
 The cluster uses corosync for membership and quorum. The config lives
 in `/etc/pve/corosync.conf`. Common adjustments:
 
-```bash
-# Add a second link for redundancy (recommended for production)
-pvecm addlink <other-node-ip> -link1
-```
+- **A second link for redundancy** (recommended for production): there is no
+  `pvecm` command that adds one to an existing cluster. A new cluster takes it
+  at creation (`pvecm create <name> --link0 <ip> --link1 <ip>`). On an existing
+  one, edit `corosync.conf` as the PVE admin guide describes ("Adding Redundant
+  Links To An Existing Cluster"): work on a copy, add each node's `ring1_addr`
+  and an `interface` block, raise `config_version`, then move the copy into
+  place. This is the user's job: a bad file can cost quorum.
 
-After any corosync change:
+After any corosync change, check the links and quorum. Don't restart corosync
+on a live HA cluster to apply a change: that can fence nodes.
 ```bash
-systemctl restart corsync    # or corosync
+corosync-cfgtool -s
 pvecm status
 ```
 
@@ -109,11 +111,13 @@ qm migrate <vmid> <target-node> --online 1 --targetstorage <storage>
 
 ## Storage replication
 
-ZFS and Ceph storage can be replicated between nodes for redundancy:
+Guests on local ZFS can be replicated between nodes (`pvesr` works with ZFS
+only; Ceph is shared storage and needs no replication):
 
 ```bash
 # Schedule replication
-pvesr create-local-job <vmid> <target-node> --schedule "*/15" --rate 50
+# The job ID is <vmid>-<job number>, for example 100-0
+pvesr create-local-job <vmid>-0 <target-node> --schedule "*/15" --rate 50
 
 # List replication jobs
 pvesr list

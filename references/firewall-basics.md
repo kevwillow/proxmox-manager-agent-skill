@@ -11,8 +11,8 @@ only if it's accepted at *every* level it's traversing.
 
 1. **Cluster (datacenter)** — applies to all nodes and VMs. The firewall is
    OFF by default at this level. Once enabled, the default input policy is
-   DROP, with SSH (22) and the web UI (8006) allowed from the local network
-   through the management IPSet.
+   DROP, with SSH (22) and the web UI (8006) allowed from the auto-detected
+   `local_network` alias (`pve-firewall localnet` shows it).
 2. **Node (host)** — applies to traffic to/from a specific node.
    Per-node VM bridges can be controlled here.
 3. **VM/LXC** — applies to traffic to/from a specific VM/container's
@@ -114,10 +114,10 @@ sudo -n pvesh create /cluster/firewall/groups \
     --group web-tier \
     --comment "Web server rules" &&
 
-# Add rules to the group
-sudo -n pvesh create /cluster/firewall/groups/web-tier/rules \
+# Add rules to the group (a group's rules live at the group's own path, no /rules)
+sudo -n pvesh create /cluster/firewall/groups/web-tier \
     --action ACCEPT --enable 1 --type in --source 192.168.50.0/24 --dport 80 --proto tcp &&
-sudo -n pvesh create /cluster/firewall/groups/web-tier/rules \
+sudo -n pvesh create /cluster/firewall/groups/web-tier \
     --action ACCEPT --enable 1 --type in --source 192.168.50.0/24 --dport 443 --proto tcp &&
 
 # Attach to a VM: a group is attached as a rule
@@ -201,9 +201,11 @@ This is silent — the rule just doesn't match. Verify the rule with
 
 ### "My VM can reach the internet but can't reach the host"
 
-The default cluster-level ACCEPT for established/related connections
-allows VM → host outbound. But host → VM is blocked by default.
-Add an explicit rule for the direction you need.
+Traffic from a VM to the host's own address is inbound for the host. Once
+the datacenter firewall is on, the host's input policy is DROP, so that
+traffic is dropped unless a node rule allows it; the VM's own OUTPUT=ACCEPT
+only lets it leave the VM. Add an `in` rule on the node for the VM's address
+and the port it needs.
 
 ## When NOT to use pve-firewall
 

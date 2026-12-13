@@ -1,0 +1,42 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    name: Linux (tests + shellcheck)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Tool versions
+        run: bash --version | head -1; shellcheck --version | sed -n 2p; jq --version; python3 --version
+      - name: shellcheck
+        run: shellcheck -S warning install.sh scripts/*.sh templates/*.sh tests/*.sh
+      - name: pve-api tests
+        run: bash tests/pve-api.test.sh
+      - name: checks tests
+        run: bash tests/checks.test.sh
+
+  windows:
+    name: Windows (tests under Git Bash)
+    runs-on: windows-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Tool versions
+        run: bash --version | head -1; jq --version; python3 --version
+      - name: pve-api tests
+        run: bash tests/pve-api.test.sh
+      - name: checks tests
+        run: bash tests/checks.test.sh
