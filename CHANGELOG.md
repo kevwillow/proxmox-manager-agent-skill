@@ -15,6 +15,10 @@
   through GitHub's OIDC token) to each published release. Run by hand with a
   tag, it adds them to an older release. `SECURITY.md` says how to verify one.
 
+- **Contributing.** `CONTRIBUTING.md` now states the test policy: every
+  change in behaviour comes with a test. The README points at `SECURITY.md`
+  for security reports.
+
 ## 1.6.4 (2026-12-13)
 
 - **Tests stop when `mktemp` fails.** `tests/checks.test.sh` and

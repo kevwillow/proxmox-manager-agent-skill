@@ -34,6 +34,13 @@ change so we can agree on direction.
 
 ## Testing
 
+Every change in behaviour comes with a test that fails without it: a
+script change gets a case in `tests/pve-api.test.sh` or
+`tests/checks.test.sh`, and a rule added to `SKILL.md` or a runbook gets a
+check in `tests/checks.test.sh` that holds its wording. A bug fix starts
+with the test that shows the bug. CI runs both suites on Linux and Windows
+for every push and pull request.
+
 Before submitting a PR:
 
 1. Run `./install.sh --agent hermes` and verify the skill loads.
