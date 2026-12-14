@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- **Repository hygiene for OpenSSF Scorecard.** A `SECURITY.md` (private
+  advisory first, what counts, what goes upstream), Dependabot for the pinned
+  Actions, a CodeQL workflow over the workflow files (CodeQL has no shell
+  support; `shellcheck` in CI still covers the scripts), and a Scorecard
+  workflow that publishes the repo's score on each push to `main` and weekly.
+  CI's checkouts no longer keep the job token in the git config. No change to
+  the skill, the scripts or the runbooks.
+
 ## 1.6.4 (2026-12-13)
 
 - **Tests stop when `mktemp` fails.** `tests/checks.test.sh` and
