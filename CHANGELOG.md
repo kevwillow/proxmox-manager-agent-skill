@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.6.4 (2026-12-13)
 
 - **Tests stop when `mktemp` fails.** `tests/checks.test.sh` and
   `tests/pve-api.test.sh` used `mktemp`'s output unchecked, so a failed

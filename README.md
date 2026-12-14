@@ -37,6 +37,19 @@ server makes the API calls, the skill supplies the rules and the pitfalls.
 Proximo with a read-only token and a pool-scoped write token
 (`templates/proximo-token-setup.sh`), and lists what was measured through it.
 
+## What's new in 1.6.4
+
+Two new runbooks and a sync with Proximo 0.58.0. Full list in `CHANGELOG.md`.
+
+- **New runbooks:** `redteam_lab` builds a sealed attack lab (clones on a
+  bridge with no ports and no host address, snapshotted `clean`, reset or torn
+  down on a yes). `load_watch` reads a guest and its node before, during and
+  after a load you run, and tells you when to stop it. Both tested on PVE 9
+  and PVE 8.
+- **Runbooks match Proximo 0.58.0**, which hands every answer whole. Use
+  Proximo 0.58.0 or later with them.
+- **Tests** stop when `mktemp` fails instead of writing under `/bin`.
+
 ## What's new in 1.6.3
 
 A fix from a Codex cold review. Full list in `CHANGELOG.md`.
