@@ -28,6 +28,16 @@ A confirmed vulnerability is fixed on `main` and released first. The
 advisory is published after the release, with credit to the reporter
 unless they ask otherwise. Please keep a report private until then.
 
+## Verifying a release
+
+Each release carries the source tarball, its SHA-256 and a signed
+build-provenance attestation made by `.github/workflows/release.yml`.
+Check a download with (GitHub CLI 2.49 or later):
+
+```sh
+gh attestation verify proxmox-manager-agent-skill-<tag>.tar.gz --repo kevwillow/proxmox-manager-agent-skill
+```
+
 ## What counts
 
 **Report here, privately:**
