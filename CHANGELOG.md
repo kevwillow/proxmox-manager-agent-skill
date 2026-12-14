@@ -10,6 +10,11 @@
   CI's checkouts no longer keep the job token in the git config. No change to
   the skill, the scripts or the runbooks.
 
+- **Signed releases.** `.github/workflows/release.yml` attaches the source
+  tarball, its SHA-256 and a signed build-provenance attestation (Sigstore,
+  through GitHub's OIDC token) to each published release. Run by hand with a
+  tag, it adds them to an older release. `SECURITY.md` says how to verify one.
+
 ## 1.6.4 (2026-12-13)
 
 - **Tests stop when `mktemp` fails.** `tests/checks.test.sh` and
