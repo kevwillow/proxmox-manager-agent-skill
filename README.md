@@ -379,7 +379,8 @@ The skill layers its safety model:
 
 ## Contributing
 
-See CONTRIBUTING.md. Bug reports and PRs welcome.
+See CONTRIBUTING.md. Bug reports, ideas and PRs welcome as GitHub issues and
+pull requests. Report a security problem privately: see SECURITY.md.
 
 ## License
 
