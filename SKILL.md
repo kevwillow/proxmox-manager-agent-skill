@@ -88,90 +88,22 @@ token with `privsep=0` for everything the API covers. Add a dedicated root SSH
 key for host-level work the API cannot do, including root@pam-only VM options
 such as `args` and `hookscript`, host packages, and `/etc/network/interfaces`.
 
-Bootstrap this mode as follows:
+Bootstrap this mode once, from `references/mode-a-bootstrap.md`. Read it in
+full and follow it step by step; do not improvise any part of it. The rails it
+holds, which stay in force whatever else you read:
 
-1. Save the root@pam password in a mode-600 file, for example
-   `~/.config/pve/<host>.password`; never put it on a command line.
-2. Pin the host certificate, and have the user confirm the pin before any
-   password is sent. The pin read over the network proves nothing by itself:
-   whoever answers on port 8006 during setup could hand over their own key and
-   collect the root password. Read the pin and save it:
-
-   ```bash
-   # No certificate must mean no pin: hashing empty input exits 0 with a valid-looking pin.
-   mkdir -p -m 700 ~/.config/pve &&
-   KEY=$(echo | openssl s_client -connect $H:8006 2>/dev/null | openssl x509 -pubkey -noout) && [ -n "$KEY" ] &&
-   DER=$(set -o pipefail; echo "$KEY" | openssl pkey -pubin -outform der | base64) && [ -n "$DER" ] &&
-   PIN=$(echo "$DER" | base64 -d | openssl dgst -sha256 -binary | base64) && [ -n "$PIN" ] &&
-   install -m 600 /dev/null ~/.config/pve/<host>.pin &&
-   printf 'sha256//%s' "$PIN" > ~/.config/pve/<host>.pin && echo "pin read over the network: $PIN"
-   ```
-
-   Ask the user to run this on the host's own console (or an SSH session whose
-   host key they have already checked), and to read the result back:
-
-   ```bash
-   echo | openssl s_client -connect localhost:8006 2>/dev/null | openssl x509 -pubkey -noout | openssl pkey -pubin -outform der | openssl dgst -sha256 -binary | base64
-   ```
-
-   Only with the value the user read on the console, request a ticket. It goes
-   nowhere unless the saved pin matches it. `-k` is needed for the self-signed
-   certificate, while `--pinnedpubkey` still enforces the pin.
-
-   ```bash
-   HOSTPIN='<the value the user read on the host console>'
-   PIN=$(sed 's#^sha256//##' ~/.config/pve/<host>.pin) && [ -n "$PIN" ] &&
-   if [ "$PIN" != "$HOSTPIN" ]; then echo "The pins differ: stop, send no password, tell the user." >&2; false; fi &&
-   umask 077 &&   # the ticket is a root credential: keep it off the screen
-   curl -sS --fail-with-body -k --pinnedpubkey "sha256//$PIN" https://$H:8006/api2/json/access/ticket \
-     --data-urlencode 'username=root@pam' --data-urlencode "password@$PWFILE" > ticket.json
-   ```
-
-3. With cookie `PVEAuthCookie=<ticket>` and header
-   `CSRFPreventionToken: <csrf>`, create the user and grant it access. Stop at
-   the first refusal: "already exists" means it is someone else's user.
-
-   ```text
-   POST /access/users            userid=<agent>@pve
-   PUT  /access/acl              path=/ users=<agent>@pve roles=Administrator propagate=1
-   POST /access/users/<agent>@pve/token/agent   privsep=0
-   ```
-
-   The final response's `.data.value` is the token secret and is shown only
-   once. Write the whole header value straight to a mode-600 file without
-   printing it (the pin was saved in step 2):
-
-   ```bash
-   # The secret is shown once: delete the response only after it is saved.
-   T=~/.config/pve/<host>.token
-   mkdir -p -m 700 ~/.config/pve &&
-   install -m 600 /dev/null "$T.new" &&
-     jq -ej '.data | select((.value // "") != "" and (.["full-tokenid"] // "") != "") | "PVEAPIToken=\(.["full-tokenid"])=\(.value)"' token-response.json > "$T.new" &&
-     [ -s "$T.new" ] && mv "$T.new" "$T" && rm token-response.json
-   ```
-4. Install the root SSH key without `sshpass`, using OpenSSH askpass. On PVE,
-   `/root/.ssh/authorized_keys` is a symlink to
-   `/etc/pve/priv/authorized_keys`. The password must not go to an unchecked
-   host: first fetch the host key, and add it to `known_hosts` only after the
-   user has compared its fingerprint with
-   `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` on the host's console.
-   With askpass forced, an unknown key would otherwise be "answered" with the
-   password, so the login insists on a known key.
-
-   ```bash
-   ssh-keyscan -t ed25519 $H > hostkey && ssh-keygen -lf hostkey   # the user compares this
-   ```
-
-   Only once the user says the fingerprints match:
-
-   ```bash
-   cat hostkey >> ~/.ssh/known_hosts && rm hostkey &&
-   SSH_ASKPASS=<script-that-cats-the-password-file> SSH_ASKPASS_REQUIRE=force DISPLAY=x \
-     setsid -w ssh -o PubkeyAuthentication=no -o StrictHostKeyChecking=yes root@$H \
-     'cat >> /root/.ssh/authorized_keys' < ~/.ssh/<key>.pub
-   ```
-
-5. Delete the password file and `ticket.json`.
+- The root@pam password sits in a mode-600 file and never on a command line.
+- The host certificate is pinned, and the user confirms the pin on the host's
+  own console before any password is sent. The password goes nowhere unless the
+  saved pin matches the user's reading.
+- The login ticket is a root credential: keep it in a mode-600 file, off the
+  screen.
+- The SSH host key is added to `known_hosts` only after the user has compared
+  its fingerprint with the host's console. The login insists on a known key.
+- The token secret is shown once: it goes straight to a mode-600 file without
+  being printed, and the response is deleted only after it is saved.
+- Stop at the first refusal: "already exists" means it is someone else's user.
+- At the end, delete the password file and the login ticket.
 
 Use the token through the helpers in `scripts/pve-api.sh`: pinned TLS, token
 read from its file on each call, and a task wait that fails loudly. Node names
@@ -206,7 +138,7 @@ for its guests plus four built-in roles. Run as an admin:
 # Stop at the first refusal: "already exists" means that pool or user is someone else's.
 POST /pools                 poolid=agent
 POST /access/users          userid=agent@pve
-POST /access/users/agent@pve/token/t1    privsep=0     # save .data.value as in Mode A step 3
+POST /access/users/agent@pve/token/t1    privsep=0     # save .data.value as in the token step of references/mode-a-bootstrap.md
 PUT  /access/acl  path=/pool/agent                       users=agent@pve roles=PVEVMAdmin
 PUT  /access/acl  path=/storage/<vm-storage>             users=agent@pve roles=PVEDatastoreUser
 PUT  /access/acl  path=/sdn/zones/localnetwork/<bridge>  users=agent@pve roles=PVESDNUser
@@ -267,7 +199,7 @@ The confirmation policy, including the soft blacklist, applies in EVERY mode.
 ```
 ┌─────────────────────────────────────────────────────────────────┐
 │ Agent host (where the AI runs)                                  │
-│   ~/.ssh/<agent>-<host>     (private key, 600 perms)            │
+│   key: <agent>-<host>       (private key, 600 perms)            │
 │   HERMES_HOME=/home/<agent>/.hermes                             │
 │   skill: proxmox-manager-agent  (this file)                     │
 └────────────────┬────────────────────────────────────────────────┘
@@ -276,7 +208,7 @@ The confirmation policy, including the soft blacklist, applies in EVERY mode.
 ┌─────────────────────────────────────────────────────────────────┐
 │ Proxmox VE host (PVE 8.x or 9.x on Debian 12/13)                │
 │   user: zen-agent       (or claude-svc, codex-bot, etc.)        │
-│   sudoers: /etc/sudoers.d/<agent>  (NOPASSWD allowlist only)    │
+│   sudoers: drop-in for <agent>     (NOPASSWD allowlist only)    │
 │   sshd: /etc/ssh/sshd_config.d/99-<agent>-sshd.conf (Match)     │
 │   audit: journalctl _COMM=sudo; sudoreplay -l (I/O sessions)    │
 └─────────────────────────────────────────────────────────────────┘
@@ -285,7 +217,7 @@ The confirmation policy, including the soft blacklist, applies in EVERY mode.
 For Mode B only, the agent never logs in as root and never has a root password.
 Every action goes through the scoped user with a sudoers allowlist. A leaked key
 still requires the right source IP and the agent user still exists with the same
-blast radius. This allowlist is ROOT-EQUIVALENT, so it is an audit trail and a
+blast radius. The allowlist (`references/sudoers-allowlist.md`) is ROOT-EQUIVALENT, so it is an audit trail and a
 speed bump rather than containment. See *Access modes* for Mode A.
 
 ## The Command Surface
@@ -343,72 +275,18 @@ list when the token may not see them (measured), so check the token's rights
 ## Whitelist & Blacklist Commands
 
 This is the core of the safe-by-default design. The agent's blast radius
-is determined entirely by what's in its sudoers file. Every command below
-is either explicitly allowed (whitelist) or explicitly denied (blacklist,
-via NOT being in the allowlist).
+is determined entirely by what's in its sudoers file. Every command is
+either explicitly allowed (the whitelist, in `references/sudoers-allowlist.md`)
+or explicitly denied (blacklist, via NOT being in the allowlist).
 
 ### Recommended sudoers allowlist (whitelist)
 
-This template goes in `/etc/sudoers.d/<agent-user>` on the Proxmox host.
-Adjust paths and command list to match the actual PVE install.
-
-```sudoers
-# /etc/sudoers.d/zen-agent
-# Whitelist for an AI agent managing this Proxmox host.
-# Each line is one allowed command pattern. Anything NOT in this list
-# is denied by sudo at runtime, with an audit log entry.
-
-# --- Proxmox management ---
-zen-agent ALL=(ALL) NOPASSWD: /usr/sbin/qm *
-zen-agent ALL=(ALL) NOPASSWD: /usr/sbin/pct *
-zen-agent ALL=(ALL) NOPASSWD: /usr/bin/pvesh *
-zen-agent ALL=(ALL) NOPASSWD: /usr/sbin/pvesm *
-zen-agent ALL=(ALL) NOPASSWD: /usr/bin/vzdump *
-zen-agent ALL=(ALL) NOPASSWD: /usr/sbin/qmrestore *
-zen-agent ALL=(ALL) NOPASSWD: /usr/bin/qemu-img *
-zen-agent ALL=(ALL) NOPASSWD: /usr/bin/pveam *
-zen-agent ALL=(ALL) NOPASSWD: /usr/sbin/ha-manager *
-zen-agent ALL=(ALL) NOPASSWD: /usr/sbin/pve-firewall *
-
-# --- Storage observation ---
-zen-agent ALL=(ALL) NOPASSWD: /usr/bin/df *
-zen-agent ALL=(ALL) NOPASSWD: /usr/bin/du *
-zen-agent ALL=(ALL) NOPASSWD: /usr/bin/lsblk *
-zen-agent ALL=(ALL) NOPASSWD: /usr/bin/find *
-zen-agent ALL=(ALL) NOPASSWD: /usr/bin/ls *
-zen-agent ALL=(ALL) NOPASSWD: /usr/sbin/blkid *
-
-# --- Service observation ---
-zen-agent ALL=(ALL) NOPASSWD: /usr/bin/journalctl *
-zen-agent ALL=(ALL) NOPASSWD: /usr/bin/systemctl status *
-zen-agent ALL=(ALL) NOPASSWD: /usr/bin/systemctl list-units *
-zen-agent ALL=(ALL) NOPASSWD: /usr/bin/systemctl is-active *
-
-# --- Network observation ---
-zen-agent ALL=(ALL) NOPASSWD: /usr/bin/ip *
-zen-agent ALL=(ALL) NOPASSWD: /usr/bin/ss *
-zen-agent ALL=(ALL) NOPASSWD: /usr/bin/ping *
-
-# --- User/mount management (for storage workflow) ---
-zen-agent ALL=(ALL) NOPASSWD: /usr/bin/mount *
-zen-agent ALL=(ALL) NOPASSWD: /usr/bin/umount *
-zen-agent ALL=(ALL) NOPASSWD: /usr/bin/mkdir *
-
-# --- Read-only sysinfo ---
-zen-agent ALL=(ALL) NOPASSWD: /usr/bin/uname *
-zen-agent ALL=(ALL) NOPASSWD: /usr/bin/uptime *
-zen-agent ALL=(ALL) NOPASSWD: /usr/bin/free *
-zen-agent ALL=(ALL) NOPASSWD: /usr/bin/cat /etc/fstab
-zen-agent ALL=(ALL) NOPASSWD: /usr/bin/cat /etc/network/interfaces
-
-# --- Audit: every invocation logged ---
-Defaults:zen-agent log_input, log_output, env_reset, always_set_home
-```
-
-A copy of this file is at `templates/zen-agent-sudoers` — copy to
-`/etc/sudoers.d/zen-agent` on the Proxmox host, validate with
-`visudo -c -f /etc/sudoers.d/zen-agent`, then test with
-`sudo -n -l` as zen-agent to see the loaded rules.
+The allowlist is in `references/sudoers-allowlist.md`, and a copy to install is
+`templates/zen-agent-sudoers`. It goes in the agent user's sudoers drop-in on
+the Proxmox host. Adjust paths and the command list to the actual PVE install,
+validate the file with `visudo -c -f <path>` before installing, and test with `sudo -n -l` as
+the agent user to see the loaded rules. Read it before writing or changing any
+sudoers rule.
 
 ### Explicit blacklist (commands the sudoers MUST NOT include)
 
@@ -430,7 +308,7 @@ to need them.
 | `visudo` | Modifying sudoers is a privilege escalation vector. User-only. |
 | `useradd`, `userdel`, `usermod`, `passwd` | Account management. User-only. |
 | `iptables`, `nft` directly | Use `pve-firewall` API instead. |
-| `rm -rf /` | Obviously. Don't include `rm` at all if avoidable — agents rarely need to delete files. |
+| `rm` on the root filesystem or a system directory | Obviously. Keep `rm` out of the list if avoidable — agents rarely need to delete files. |
 
 The pattern: **observe freely, manage Proxmox state freely, but destructive
 disk operations and host-state changes require a human in the loop.** This
@@ -704,7 +582,8 @@ chained through `pve_task`; the whole chain was tested with stand-ins only.
 #    ciupgrade=0: see the note below. The imported disk is only as big as the
 #    image (about 3.5 GB): grow it before converting, or every clone starts nearly full.
 # 8900: a template ID inside the agent's own range (operating rule 2); use yours.
-KEYS=$(cat ~/.ssh/id_ed25519.pub | jq -sRr @uri) && [ -n "$KEYS" ] &&
+# PUBFILE: the public key file the new VMs should accept; ask the user which one.
+KEYS=$(jq -sRr @uri < "$PUBFILE") && [ -n "$KEYS" ] &&
 # Add import and snippets to local's content types, keeping the ones it has
 # (a PUT replaces the list; on a host without local-lvm, local holds VM disks).
 cur=$(pve_api GET /storage/local) &&
@@ -839,7 +718,7 @@ sudo -n pct create <ctid> local:vztmpl/<template-name> \
     --rootfs local-lvm:16 \
     --features nesting=1 \
     --unprivileged 1 \
-    --ssh-public-keys /root/agent.pub \
+    --ssh-public-keys <public-key-file-on-the-host> \
     --start 1 &&
 [ "$(sudo -n pct status <ctid>)" = "status: running" ]
 ```
@@ -998,18 +877,18 @@ verify from the agent's side, and only then disarm. Mode A, root SSH:
 # 2. Stage and apply through the API (staged changes go to /etc/network/interfaces.new).
 # 3. Verify over the SAME path the agent uses, then disarm.
 #    jq -es, not -e: jq 1.6 exits 0 for -e on empty input.
-run=$(date +%s)-$$-$RANDOM &&
+run=$(date +%s)-$$-$RANDOM && RH=/root &&   # RH: root's home on the host, where the backup and marker go
 ssh root@<host> 'test ! -e /etc/network/interfaces.new || { echo "pending changes exist"; exit 1; }' &&
-ssh root@<host> "cp -a /etc/network/interfaces /root/interfaces.pre-agent-$run &&
+ssh root@<host> "cp -a /etc/network/interfaces $RH/interfaces.pre-agent-$run &&
   systemd-run --unit=net-revert-$run --on-active=120 --timer-property=AccuracySec=1s \
-    /bin/sh -c 'touch /root/net-reverted-$run; cp -a /root/interfaces.pre-agent-$run /etc/network/interfaces && rm -f /etc/network/interfaces.new && ifreload -a'" &&
+    /bin/sh -c 'touch $RH/net-reverted-$run; cp -a $RH/interfaces.pre-agent-$run /etc/network/interfaces && rm -f /etc/network/interfaces.new && ifreload -a'" &&
 pve_api POST /nodes/<node>/network --data-urlencode iface=vmbr10 --data-urlencode type=bridge --data-urlencode autostart=1 &&
 pve_task PUT /nodes/<node>/network &&
 ssh -o ConnectTimeout=5 root@<host> true &&
   reply=$(pve_api GET /nodes/<node>/network/vmbr10) &&
   jq -es 'length == 1 and .[0].data.active == 1' >/dev/null <<<"$reply" &&
   ssh root@<host> "systemctl stop net-revert-$run.timer &&
-    [ \"\$(systemctl is-active net-revert-$run.service)\" = inactive ] && test ! -e /root/net-reverted-$run" &&
+    [ \"\$(systemctl is-active net-revert-$run.service)\" = inactive ] && test ! -e $RH/net-reverted-$run" &&
   echo "applied, verified, revert disarmed"
 ```
 
@@ -1297,7 +1176,7 @@ all in `/usr/sbin`, which silently breaks sudoers rules. Symptom:
 
 Fix: run `command -v` for every sudoers binary on the target. Update the
 sudoers file to the actual paths. Verify with
-`visudo -c -f /etc/sudoers.d/<agent>`.
+`visudo -c -f <the agent's sudoers file>`.
 
 ### 16. `qm` snapshot succeeded but rollback complains about missing disk
 
@@ -1374,7 +1253,7 @@ a boot can look silent. Attach before starting the guest (`qm terminal
 OpenSSH 9.8+ (PVE 9's is 10.0) has `PerSourcePenalties` on by default:
 every failed login adds a temporary block on the client's IP (PVE 9.2 ships
 `authfail:5 ... max:600`, so up to 10 minutes). An agent whose SSH client
-offers several keys from an agent or `~/.ssh` hits "Too many authentication
+offers several keys, from an agent or from its default key files, hits "Too many authentication
 failures", and retrying makes the block longer. Measured: a handful of quick
 failures got the agent's IP dropped on every connection; the block had cleared
 by the next attempt, under a minute later. The target's journal shows
@@ -1414,6 +1293,10 @@ Stop and tell the user before a write would push the pool past about 80%.
   (Proximo 0.45+), its API paths, and gotchas measured through it.
 - `references/proxmox-api-token.md` — creating, scoping and revoking API
   tokens with `pveum`, including the pool-scoped least-privilege setup.
+- `references/sudoers-allowlist.md` — the sudoers whitelist for the scoped SSH
+  user (Mode B), with the template's install and validation notes.
+- `references/mode-a-bootstrap.md` — the one-time Mode A setup: pin the host
+  certificate, create the agent user and token, install the root SSH key.
 - `runbooks/restore_test.md` — prove a VM backup through Proximo: restore a
   copy, unplug every NIC, read known data, remove the copy.
 - `runbooks/snapshot_change.md` — change a VM through Proximo: snapshot,
@@ -1478,9 +1361,9 @@ Stop and tell the user before a write would push the pool past about 80%.
 
 ## Templates
 
-- `templates/zen-agent-sudoers` — drop-in `/etc/sudoers.d/zen-agent`
-  file with the whitelist documented in *Recommended sudoers allowlist*
-  above. Validate with `visudo -c -f <path>` before installing.
+- `templates/zen-agent-sudoers` — the sudoers drop-in with the whitelist
+  documented in `references/sudoers-allowlist.md`. Validate with `visudo -c -f <path>`
+  before installing.
 - `templates/99-zen-agent-sshd.conf` — drop-in sshd Match block for the
   agent user. Key-only auth, no forwarding. The source-IP lock goes on the
   key (`from="<ip>"` in `authorized_keys`), as its header explains.
