@@ -29,7 +29,7 @@ block() {
   sed -E -e '/^ *source scripts\//d' -e 's/<[^<>()|&]+>/X/g' "$T/raw"
 }
 # doc FILE MARKER PRELUDE: run that block as an agent would paste it (no set -e).
-doc() { { echo "HOME='$T'"; echo "$3"; block "$1" "$2"; } >"$T/doc"; run "$T/doc"; }
+doc() { { echo "HOME='$T'"; echo "PUBFILE='$T/.ssh/id_ed25519.pub'"; echo "$3"; block "$1" "$2"; } >"$T/doc"; run "$T/doc"; }   # PUBFILE: the cloud-init recipe needs one
 
 ## The disk script must never offer to wipe the boot drive.
 sed -e 's/\[\[ \$EUID -ne 0 \]\]/false/' -e 's/\[\[ ! -b "\$TARGET_DRIVE" \]\]/false/' \
@@ -234,7 +234,7 @@ check "iso diff: two failed listings are not a match" "$(nonzero $rc)" yes
 
 fresh
 stub install ': >"${@: -1}"'; stub jq 'echo "jq" >>"$LOG"; exit 1'; stub rm 'echo "rm $*" >>"$LOG"'
-doc SKILL.md 'rm token-response.json' "cd '$T'; HOME='$T'; PIN=x"
+doc references/mode-a-bootstrap.md 'rm token-response.json' "cd '$T'; HOME='$T'; PIN=x"
 check "bootstrap: unsaved token is not deleted" "$(logged '^rm ')" 0
 check "bootstrap: that test really reached jq" "$(logged '^jq')" 1
 
@@ -359,8 +359,11 @@ OK='pve_api() { echo "api $*" >>"$LOG"; echo "{\"data\":{}}"; }
 pve_task() { echo "api $*" >>"$LOG"; }; pve_vm_ip() { echo ip; }
 ssh() { echo "ssh $*" >>"$LOG"; }'
 fresh; mkdir -p "$T/.ssh" "$T/.config/pve"; echo 'ssh-ed25519 AAAA k' >"$T/.ssh/id_ed25519.pub"
-doc SKILL.md '/8900/template' "HOME='$T'; $OK"
+doc SKILL.md '/8900/template' "HOME='$T'; PUBFILE='$T/.ssh/id_ed25519.pub'; $OK"
 check "template: good run converts" "$(logged '/8900/template')" 1
+fresh; mkdir -p "$T/.ssh" "$T/.config/pve"; echo 'ssh-ed25519 AAAA k' >"$T/.ssh/id_ed25519.pub"
+doc SKILL.md '/8900/template' "HOME='$T'; unset PUBFILE; $OK"
+check "template: no public key file named, no template is made" "$(logged '/8900/template')" 0
 fresh; doc SKILL.md '# 4a.' "$OK"
 check "clone 4a: good run starts" "$(logged 'status/start')" 1
 fresh; doc SKILL.md '# 4b.' "$REFUSE"
@@ -420,7 +423,7 @@ check "iso diff: a missing name exits non-zero" "$(nonzero $rc)" yes
 
 fresh
 echo '{"data":{"full-tokenid":"a@pve!t","value":"s"}}' >"$T/token-response.json"
-doc SKILL.md 'rm token-response.json' "cd '$T'; HOME='$T'; PIN=x"
+doc references/mode-a-bootstrap.md 'rm token-response.json' "cd '$T'; HOME='$T'; PIN=x"
 check "bootstrap: saved token deletes the response" "$([[ -e $T/token-response.json ]] && echo kept || echo deleted)" deleted
 
 partition_run "touch $T/up" 'echo 1111-2222' 1 store
@@ -512,29 +515,29 @@ check "unplug: failed unmount is non-zero" "$(nonzero $rc)" yes
 fresh
 stub curl 'echo "{\"data\":null}"; case " $* " in *" --fail-with-body "*) exit 22;; esac; exit 0'
 mkdir -p "$T/.config/pve"; printf 'sha256//X' >"$T/.config/pve/X.pin"
-doc SKILL.md 'access/ticket' "cd '$T'; H=h; PWFILE=f"; rc=$?
+doc references/mode-a-bootstrap.md 'access/ticket' "cd '$T'; H=h; PWFILE=f"; rc=$?
 check "bootstrap: refused ticket is non-zero" "$(nonzero $rc)" yes
 fresh
 stub curl 'echo "curl $*" >>"$LOG"; echo "{}"'
 stub openssl 'cat >/dev/null 2>&1; case "$1" in dgst) printf "\x01\x02";; *) echo key;; esac'
 printf 'sha256//not-what-the-console-said' >"$T/.config/pve/X.pin"
-doc SKILL.md 'access/ticket' "cd '$T'; H=h; PWFILE=f"; rc=$?
+doc references/mode-a-bootstrap.md 'access/ticket' "cd '$T'; H=h; PWFILE=f"; rc=$?
 check "bootstrap: a pin the host's console did not confirm gets no password" "$(nonzero $rc)$(logged '^curl')" yes0
 fresh
 stub curl 'echo "curl $*" >>"$LOG"; echo "{}"'
 stub openssl 'cat >/dev/null 2>&1; case "$1" in dgst) printf "\x01\x02";; *) echo key;; esac'
 printf 'sha256//X' >"$T/.config/pve/X.pin"
-doc SKILL.md 'access/ticket' "cd '$T'; H=h; PWFILE=f"; rc=$?
+doc references/mode-a-bootstrap.md 'access/ticket' "cd '$T'; H=h; PWFILE=f"; rc=$?
 check "bootstrap: the confirmed pin is the one curl enforces" "$rc$(logged '^curl .*--pinnedpubkey sha256//X ')" 01
 rm -f "$T/.config/pve/X.pin"
 fresh
 stub curl 'echo "curl $*" >>"$LOG"; echo "{}"'
 stub openssl 'cat >/dev/null 2>&1; case "$1" in dgst) printf "\x01\x02";; *) echo key;; esac'
-doc SKILL.md 'access/ticket' "cd '$T'; H=h; PWFILE=f"; rc=$?
+doc references/mode-a-bootstrap.md 'access/ticket' "cd '$T'; H=h; PWFILE=f"; rc=$?
 check "bootstrap: no saved pin, no password sent" "$(nonzero $rc)$(logged '^curl')" yes0
 fresh
 stub openssl 'cat >/dev/null 2>&1; case "$1" in dgst) printf "\x01\x02";; *) echo key;; esac'
-doc SKILL.md 'openssl s_client -connect $H' "cd '$T'; H=h"; rc=$?
+doc references/mode-a-bootstrap.md 'openssl s_client -connect $H' "cd '$T'; H=h"; rc=$?
 check "bootstrap: the pin step saves the pin and sends nothing" "$rc$(cat "$T/.config/pve/X.pin")$(logged '^curl')" "0sha256//AQI=0"
 rm -f "$T/.config/pve/X.pin"
 
@@ -609,18 +612,18 @@ check "sudoers: a long rule list does not fail the install" "$rc" 0
 fresh
 stub openssl 'cat >/dev/null 2>&1; case "$1" in x509) exit 1;; esac; echo fromempty'
 stub curl 'echo curl >>"$LOG"'
-doc SKILL.md 'openssl s_client -connect $H' "cd '$T'; H=h"
+doc references/mode-a-bootstrap.md 'openssl s_client -connect $H' "cd '$T'; H=h"
 check "bootstrap: no certificate, no pin saved" "$([[ -s $T/.config/pve/X.pin ]] && echo saved)" ""
 
 fresh
 stub install ': >"${@: -1}"'; stub jq 'exit 1'
-doc SKILL.md 'rm token-response.json' "cd '$T'; PIN=x"; rc=$?
+doc references/mode-a-bootstrap.md 'rm token-response.json' "cd '$T'; PIN=x"; rc=$?
 check "bootstrap: unsaved token is non-zero" "$(nonzero $rc)" yes
 fresh
 stub curl 'echo "curl $*" >>"$LOG"; echo "{}"'
 stub openssl 'cat >/dev/null 2>&1; case "$1" in dgst) printf "\x01\x02";; *) echo key;; esac'
 mkdir -p "$T/.config/pve"; : >"$T/.config/pve/X.pin"   # the pin step now holds the empty-pin guard
-doc SKILL.md 'access/ticket' "cd '$T'; H=h; PWFILE=f"; rc=$?
+doc references/mode-a-bootstrap.md 'access/ticket' "cd '$T'; H=h; PWFILE=f"; rc=$?
 check "bootstrap: an empty saved pin is non-zero and sends no password" "$(nonzero $rc)$(logged '^curl')" yes0
 rm -f "$T/.config/pve/X.pin"
 
@@ -687,13 +690,13 @@ fresh
 stub install ': >"${@: -1}"'
 echo old-token >"$T/.config/pve/X.token"
 echo '{"data":{"full-tokenid":"","value":""}}' >"$T/token-response.json"
-doc SKILL.md 'rm token-response.json' "cd '$T'; PIN=x"; rc=$?
+doc references/mode-a-bootstrap.md 'rm token-response.json' "cd '$T'; PIN=x"; rc=$?
 check "bootstrap: empty fields are non-zero" "$(nonzero $rc)" yes
 check "bootstrap: a failed save keeps the old token" "$(cat "$T/.config/pve/X.token")" old-token
 fresh
 stub openssl 'cat >/dev/null 2>&1; case "$1" in pkey) exit 1;; esac; echo key'
 stub curl 'echo curl >>"$LOG"'
-doc SKILL.md 'openssl s_client -connect $H' "cd '$T'; H=h"
+doc references/mode-a-bootstrap.md 'openssl s_client -connect $H' "cd '$T'; H=h"
 check "bootstrap: unconvertible key, no pin saved" "$([[ -s $T/.config/pve/X.pin ]] && echo saved)" ""
 
 fresh
