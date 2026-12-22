@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+- **The one-time Mode A setup and the sudoers allowlist move out of `SKILL.md`.**
+  The bootstrap (pin the certificate, create the agent user and token, install
+  the root SSH key) is now `references/mode-a-bootstrap.md`, and the sudoers
+  whitelist is `references/sudoers-allowlist.md`, both moved word for word.
+  `SKILL.md` keeps every rule of the bootstrap as a short list and tells the
+  agent to follow the file step by step. A few path names in prose (the
+  architecture box, a `visudo` hint, an `rm -rf /` table row) are reworded
+  without changing what they say. Three command blocks change a little. The
+  cloud-init template recipe reads the public key from a file named in
+  `PUBFILE` (the agent asks the user which) instead of assuming one default
+  key file, and stops before creating anything if it is unset. The network
+  revert block sets `RH=/root` and uses `$RH/` for its backup and marker
+  paths, which the host receives unchanged. The container example's
+  `--ssh-public-keys` takes a placeholder for a file on the host. The tests that
+  run the bootstrap's blocks now read them from the new file, and a new test
+  covers an unset `PUBFILE`. No change to any script or runbook.
+
 - **Repository hygiene for OpenSSF Scorecard.** A `SECURITY.md` (private
   advisory first, what counts, what goes upstream), Dependabot for the pinned
   Actions, a CodeQL workflow over the workflow files (CodeQL has no shell
