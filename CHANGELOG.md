@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+- **Proximo notes brought up to 0.59.0.** `references/mcp-servers.md` still
+  described 0.56.0, and four of its notes were wrong. Three had gone out of
+  date; the `--plan` one was wrong on 0.56.0 too:
+  - It said a failed task, a wait that ran out and a failed command in a guest
+    all exit 0. From 0.57 they exit 5 or 6, and the note now lists every code.
+  - It said an explicit `--plan` exits 0. That holds only when the plan is
+    allowed; refused, as it is while disarmed, it exits 2 and still prints.
+  - It warned that long answers are cut and told the user to raise
+    `PROXIMO_RAW_MAX_BYTES`. From 0.58 answers are whole and nothing reads that
+    setting.
+  - It said a VM command from the shell takes only a program. From 0.59 it takes
+    arguments, and the note gives one form that works for VMs and containers.
+
+  Each was run on 0.56.0, 0.57.0, 0.57.1, 0.58.0 and 0.59.0 against a stand-in API and a
+  stand-in ssh, not a PVE host. `tests/checks.test.sh` holds the new wording.
+  Nothing under `scripts/` or `runbooks/` changed.
+
 - **The one-time Mode A setup and the sudoers allowlist move out of `SKILL.md`.**
   The bootstrap (pin the certificate, create the agent user and token, install
   the root SSH key) is now `references/mode-a-bootstrap.md`, and the sudoers
