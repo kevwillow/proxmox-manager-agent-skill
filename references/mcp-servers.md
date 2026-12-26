@@ -6,7 +6,9 @@ supplies the rules (survey first, own a VMID range, confirm anything
 irreversible) and the pitfalls.
 
 The Proximo behaviour below was measured on PVE 9.2.2 on 2026-11-22 with
-Proximo 0.56.0. The token setup script, client registration and `proximo arm`
+Proximo 0.56.0. The exit codes, the uncut answers and how to write a command's
+arguments were measured again on 2026-12-26 with 0.59.0, against a
+stand-in API and a stand-in ssh, not a PVE host. The token setup script, client registration and `proximo arm`
 were last run on 2026-10-23 with 0.46.2, and ProxmoxMCP-Plus was last looked at
 in October. Proximo 0.45.0 replaced its per-task tools
 (`pve_clone`, `pve_restore`, ...) with a few tools that take a raw API path;
@@ -104,7 +106,7 @@ only the first two when unset (CONSENT, CONTAIN).
 |---|---|
 | `proximo_find` | Plain words to an API path ("clone vm", "guest status") |
 | `proximo_plan` | What a call would do and the path's published parameters. Changes nothing |
-| `proximo_read` | Any GET. `fields=all` for full rows |
+| `proximo_read` | Any GET, answered whole. `fields=a,b` keeps only those keys |
 | `proximo_call` | Any POST/PUT/DELETE. Plans only unless `confirm=true`; then runs armed and waits on the task. `method=undo` restores a captured record |
 | `audit_entries`, `audit_verify` | Read and check the ledger |
 
@@ -130,8 +132,11 @@ Common paths (node name is case-sensitive):
 | Delete a guest | `DELETE /nodes/<node>/qemu/<vmid>` (`purge=1`) |
 
 The same engine runs from a shell: `proximo-core pve GET /cluster/resources`.
-A mutation there runs only with `--confirm`; without it the plan is printed and
-the exit code is 3 (an explicit `--plan` exits 0). Read `--plan` first, then repeat the call with `--confirm`.
+A mutation there runs only with `--confirm`; without it the plan is printed.
+If the plan is allowed, that exits 3 and an explicit `--plan` exits 0. If Proximo
+refuses it, both exit 2 and the plan still prints; disarmed, it says
+`"needs": "arm"`. From 0.59 a value PVE doesn't list for a parameter exits 3.
+Read `--plan` first, then repeat the call with `--confirm`.
 
 For a restore test follow `runbooks/restore_test.md` (a container:
 `runbooks/ct_restore_test.md`), for a change to a VM `runbooks/snapshot_change.md`,
@@ -139,9 +144,12 @@ for a new dev VM `runbooks/clone_dev_vm.md`, and to remove a guest
 `runbooks/decommission_guest.md`. Read-only checks: `backup_coverage.md`,
 `backup_failures.md`, `storage_capacity.md`, `cert_expiry.md`,
 `snapshot_hygiene.md` and `update_check.md`, all in `runbooks/`.
-Through Proximo the guest agent's network-get-interfaces answer is cut on a
-normal guest (its one `result` key is over the 1152-byte read cap, measured on
-0.56.0), so take a DHCP address from the DHCP server or give a static one. To have Proximo serve them as prompts, point `PROXIMO_RUNBOOKS_DIR` at that folder.
+To have Proximo serve them as prompts, point `PROXIMO_RUNBOOKS_DIR` at that folder.
+
+A guest's address is in `GET .../qemu/<vmid>/agent/network-get-interfaces`, once
+the user lets Proximo reach inside that guest (`PROXIMO_ENABLE_AGENT=1`, and the
+VMID in `PROXIMO_AGENT_ALLOWLIST`). Until then the read is refused: take a DHCP
+address from the DHCP server, or give the guest a static one.
 
 ## Gotchas (measured)
 
@@ -191,22 +199,38 @@ normal guest (its one `result` key is over the 1152-byte read cap, measured on
   with tokens still present left their ACL lines in `/etc/pve/user.cfg` (PVE
   logs `ignore invalid acl token`), and their secrets stayed in
   `/etc/pve/priv/token.cfg`. Remove the tokens first, then the user.
-- **`proximo-core` exit 0 does not mean it worked.** A failed task, a wait that
-  ran out and a failed command in a guest all exit 0. Read the JSON: success is
-  `task.succeeded` true for a task, `exec.exited` true with `exitcode` 0 for a
-  VM command, `data.returncode` 0 for a container command.
-- **Long VM command output is lost.** Over the read cap (about 900 bytes of
-  output by default) `agent/exec` returns none of it, and it cannot be read
-  again. Have the user raise `PROXIMO_RAW_MAX_BYTES` before the command runs
-  (measured: 2,292 bytes back at 20000). Without that, redirect the output to
-  a file so it survives: `agent/file-read` has the same cap (checked offline
-  against the 0.56.0 code), so a long file reads back only once the cap is
-  raised, but it can be read again.
-- **A command's arguments are spelled differently by lane.** Over MCP both
-  lanes take a list. From `proximo-core`, container exec needs JSON
-  (`'command=["id","-u"]'`); VM exec takes only a program, so use
-  `command=/usr/bin/bash 'input-data=id -u'` (shell code: fixed, trusted text only). A repeated `key=value` keeps
-  the last one silently.
-- **A capped config read drops whole keys**, NICs included. List the keys from
-  `GET .../qemu/<vmid>/pending` with `fields=key`, then read the config with
-  `fields` naming the ones you need.
+- **On 0.59, `proximo-core`'s exit code says how the work ended.**
+
+  | Exit | Meaning |
+  |---|---|
+  | 0 | It worked: a read, a change, an allowed `--plan`, or a task submitted with `--wait 0` |
+  | 2 | Refused by Proximo |
+  | 3 | The caller's mistake, or an allowed change given neither `--confirm` nor `--plan` |
+  | 4 | PVE answered with an error, or could not be reached |
+  | 5 | It ran and failed: a failed task, or a command in a guest that exited non-zero |
+  | 6 | Not known to have finished: the wait ran out, the status could not be read, the connection dropped after a change was sent, or a container command exited 255 (ssh uses 255 too) |
+
+  After a 2, a 4 or a 6, read stderr and look at the target before you send a
+  change again: it may have run, or may still be running. Codes 5 and 6 came in 0.57. A dropped
+  connection was a 4 before 0.58, and a dropped ssh session was a 2 before 0.59. A completed
+  read exits 0 whatever it found, except a task-status read with `--wait`, which
+  exits the way the task did. On 0.56 a failed task, a wait that ran out and a
+  failed command in a guest all exit 0.
+  Over MCP there is no exit code. Read the JSON: success is `task.succeeded` true
+  for a task, `exec.exited` true with `exitcode` 0 for a VM command,
+  `data.returncode` 0 for a container command.
+- **Answers are whole from 0.58 on.** A guest's config, its address list, a
+  command's output and `agent/file-read` all come back uncut (measured: 50,000
+  characters of command output). `PROXIMO_RAW_MAX_BYTES` is no longer read. A key that
+  holds a credential, such as `cipassword`, is still left out, and the answer
+  names it under `withheld`. The guest agent can also cut a command's output
+  itself; `out-truncated` in the answer says so. By default 0.56 and 0.57 cut a
+  read at 1152 bytes: a config lost whole keys, NICs included, and long command
+  output was gone for good.
+- **Write a command as a JSON list from the shell.** On 0.59
+  `'command=["/usr/bin/id","-u"]'` works for a VM (`POST .../qemu/<vmid>/agent/exec`)
+  and for a container (`POST .../lxc/<vmid>/exec`). Before 0.59 the list worked
+  only for a container: a VM took just a program, and a repeated `key=value` kept
+  the last one silently. Now a repeat is sent as a list where the parameter is a
+  list, and refused everywhere else (exit 3). A bare `command=id` is still refused
+  for a container (exit 2). Over MCP, both take a list.
