@@ -770,6 +770,14 @@ check "runbook: proximo_ snapshots are matched by prefix" "$(grep -c 'any starti
 check "runbook: update report includes repository warnings" "$(grep -c 'repository errors and warnings, and the pending' "$R/runbooks/update_check.md")" 1
 check "runbooks: list reads never name fields on an empty list first" "$(grep -c 'read plain first' "$R/runbooks/backup_coverage.md" "$R/runbooks/update_check.md" | awk -F: '{s+=$2} END{print s}')" 2
 
+## Proximo notes: what the shell's exit code means, and what 0.58 and 0.59 changed.
+M="$R/references/mcp-servers.md"
+check "mcp notes: a failed task is exit 5 and an unfinished one is exit 6" "$(grep -c -E '^  \| (5 \| It ran and failed|6 \| Not known to have finished)' "$M")" 2
+check "mcp notes: after a 2, 4 or 6 the target is looked at before a change is sent again" "$(grep -A1 'After a 2, a 4 or a 6, read stderr and look at the target' "$M" | grep -c 'change again')" 1
+check "mcp notes: a refused plan is exit 2, not 0" "$(grep -A1 'If Proximo$' "$M" | grep -c 'refuses it, both exit 2')" 1
+check "mcp notes: no advice to raise the read cap 0.58 removed" "$(grep -c 'Have the user raise' "$M")" 0
+check "mcp notes: a guest command is written as a JSON list on both lanes" "$(grep -c "'command=\[\"/usr/bin/id\",\"-u\"\]'" "$M")" 1
+
 ## Create scripts: bad arguments stop before any PVE command runs.
 fresh
 stub sudo 'echo "sudo $*" >>"$LOG"'; stub pvesh 'echo "pvesh $*" >>"$LOG"'; stub pct 'echo "pct $*" >>"$LOG"'; stub qm 'echo "qm $*" >>"$LOG"'
