@@ -772,6 +772,9 @@ check "runbook: update report includes repository warnings" "$(grep -c 'reposito
 # Proximo 0.60.0 reads only "product:"; "plane:" is refused and the runbook isn't served
 check "runbooks: every one opens with a title and product: pve" "$(for f in "$R"/runbooks/*.md; do sed -n '1{/^# ./!q};3{/^product: pve$/p;q}' "$f"; done | wc -l)/$(grep -l '^plane:' "$R"/runbooks/*.md | wc -l)" "$(ls "$R"/runbooks/*.md | wc -l)/0"
 check "runbooks: none says fields= on an empty list is refused (it answers [] now)" "$(cat "$R"/runbooks/*.md | grep -c -e 'on an empty list is refused' -e 'read plain first')" 0
+# releases here are immutable: a published one refuses files (HTTP 422), which is how v1.7.0 went out with none
+W="$R/.github/workflows/release.yml"
+check "release workflow: the files go into a draft, never onto a published release" "$(grep -c 'gh release create "$TAG" .*--draft --verify-tag' "$W")/$(grep -c -e 'gh release upload' -e 'types: \[published\]' "$W")" 1/0
 check "runbooks: none is over the 1,800 characters Proximo advises" "$(for f in "$R"/runbooks/*.md; do (( $(wc -m <"$f") <= 1800 )) || echo "$f"; done | wc -l)" 0
 # PVE answers 200 and an empty list when the token may not see the backups, and 0.60.0 passes that on
 check "runbooks: each that lists backups says what a token needs to see them" "$(for f in $(grep -l 'content=backup (fields=v\|content=backup and the' "$R"/runbooks/*.md); do grep -q 'VM\.Backup' "$f" && grep -q 'Datastore\.AllocateSpace' "$f" && echo ok; done | wc -l)" 4

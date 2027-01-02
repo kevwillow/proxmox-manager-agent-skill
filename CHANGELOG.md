@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.7.1 (2027-01-02)
+
+- **The signed files are back on releases.** 1.7.0 went out without its tarball,
+  checksum and build attestation. GitHub locks this repo's releases once they're
+  published, and `release.yml` only added the files after that. It now makes a
+  draft with the files in it when a version tag is pushed, and a person publishes
+  the draft. No change to the skill, the scripts or the runbooks.
+
 ## 1.7.0 (2027-01-02)
 
 - **Four runbook fixes from live tests on Proximo 0.60.0.** A script followed 12

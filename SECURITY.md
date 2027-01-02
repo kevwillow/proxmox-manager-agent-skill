@@ -32,6 +32,7 @@ unless they ask otherwise. Please keep a report private until then.
 
 Each release carries the source tarball, its SHA-256 and a signed
 build-provenance attestation made by `.github/workflows/release.yml`.
+v1.7.0 is the exception: its release has none of the three, so use v1.7.1.
 Check a download with (GitHub CLI 2.49 or later):
 
 ```sh
