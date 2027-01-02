@@ -2,9 +2,9 @@
 
 product: pve
 
-Reads, then deletes only what the operator picks. Show each plan, wait for a yes. Tasks need task.succeeded=true. Failed write or timeout: stop. Read with the fields named. An empty list is an answer; one that fails or is refused is unread.
+Reads, then deletes only what the operator picks. Show each plan, wait for a yes. Tasks need wait=600, task.succeeded=true. Failed write or timeout: stop. Read with the fields named. An empty list is an answer; one that fails or is refused is unread.
 
-1. GET /cluster/resources with type=vm (fields=vmid,name,node,type,template). Unread: stop. For each node: GET /nodes/{node}/time (fields=time) for its now.
+1. GET /cluster/resources with type=vm (fields=vmid,name,node,type,template). Unread: stop. Proxmox leaves out, with no error, guests this token may not audit: unless GET /access/permissions with path=/vms lists VM.Audit as 1, report that guests may be missing. For each node: GET /nodes/{node}/time (fields=time) for its now.
 2. For each guest: GET /nodes/{node}/qemu/{vmid}/snapshot, or GET /nodes/{node}/lxc/{vmid}/snapshot for a container (fields=name,snaptime,parent). Unread: that guest is unknown. Skip current: it is the running state.
 3. Flag a snapshot older than the operator's age (30 days if none given), and any starting with proximo_ (Proximo's safety snapshots, kept after its rollbacks; one under a day old may be a change still under way: say so).
 4. Report per guest, by vmid and name: each flagged snapshot, its age and why, and the guests unread. The operator picks any to delete; nothing is deleted unpicked.

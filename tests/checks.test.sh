@@ -713,7 +713,7 @@ check "runbooks: both are listed" "$(grep -c 'runbooks/snapshot_change.md' "$R/S
 check "network: run id is unique within a second" "$(block SKILL.md 'net-revert' | grep -c 'run=$(date +%s)-')" 1
 check "network: a running revert is not 'disarmed'" "$(block SKILL.md 'net-revert' | grep -c 'is-active net-revert')" 1
 check "runbook: the copy is re-read against the post-isolation read-back before stop and delete" "$(grep -c "^8\. Re-read step 5's read-back fields: stop unless unchanged\." "$R/runbooks/restore_test.md" "$R/runbooks/ct_restore_test.md" | awk -F: '{s+=$2} END{print s}')" 2
-check "runbook: restore's first config read names only the links and devices (absent keys are refused)" "$(grep -c -E 'with fields naming only every netN(, serialN and ide, sata, scsi, virtio key| and mpN)\.' "$R/runbooks/restore_test.md" "$R/runbooks/ct_restore_test.md" | awk -F: '{s+=$2} END{print s}')" 2
+check "runbook: restore's first config read names only the links and devices (absent keys are refused)" "$(grep -c -E 'with fields naming only every netN(, serialN and ide, sata, scsi, virtio key\.| and mpN \(none: skip this read\)\.)' "$R/runbooks/restore_test.md" "$R/runbooks/ct_restore_test.md" | awk -F: '{s+=$2} END{print s}')" 2
 check "runbook: restore stops on a host device disk" "$(grep -c 'or a disk starts with / (host device)' "$R/runbooks/restore_test.md")" 1
 check "runbook: a failed container exec is data not proven, not a stop" "$(grep -c 'else (a failed exec too): data not proven' "$R/runbooks/ct_restore_test.md")" 1
 check "runbook: dev VM names only the disk keys the key list has" "$(grep -c 'each ide, sata, scsi, virtio key in that list (only those)' "$R/runbooks/clone_dev_vm.md")" 1
@@ -757,7 +757,8 @@ check "runbook: snapshots are deleted only when picked, each on its own yes" "$(
 check "runbook: decommission names protection, lock and template only if listed" "$(grep -c 'each of protection, lock, template only if the key list has it' "$R/runbooks/decommission_guest.md")" 1
 check "runbook: decommission stops on protection, a lock or a template" "$(grep -c 'Stop if protection is 1, lock is set, or template is 1' "$R/runbooks/decommission_guest.md")" 1
 check "runbook: decommission never destroys unreferenced disks" "$(grep -c 'destroy-unreferenced-disks' "$R/runbooks/decommission_guest.md")" 0
-check "runbook: decommission shuts down gracefully, never forces" "$(grep -c -e 'status/shutdown with timeout=120' -e "a forced stop is the operator's call" "$R/runbooks/decommission_guest.md")" 1
+check "runbook: decommission shuts down gracefully" "$(grep -c 'status/shutdown with timeout=120' "$R/runbooks/decommission_guest.md")" 1
+check "runbook: decommission never forces a stop" "$(grep -c "Failed or still running: stop; a forced stop is the operator's" "$R/runbooks/decommission_guest.md")" 1
 check "runbook: decommission re-reads identity before stop and delete" "$(grep -c "re-read step 1's fields" "$R/runbooks/decommission_guest.md")" 2
 check "runbook: decommission keeps the backups and unreferenced disks" "$(grep -c 'All backups and unreferenced disks stay' "$R/runbooks/decommission_guest.md")" 1
 check "runbook: an offline node makes no-backup unknown, as an unread storage does" "$(grep -c -e 'While any node or storage is unread' -e 'nodes or storages unread' "$R/runbooks/backup_coverage.md")" 2
@@ -775,7 +776,16 @@ check "runbooks: none is over the 1,800 characters Proximo advises" "$(for f in 
 # PVE answers 200 and an empty list when the token may not see the backups, and 0.60.0 passes that on
 check "runbooks: each that lists backups says what a token needs to see them" "$(for f in $(grep -l 'content=backup (fields=v\|content=backup and the' "$R"/runbooks/*.md); do grep -q 'VM\.Backup' "$f" && grep -q 'Datastore\.AllocateSpace' "$f" && echo ok; done | wc -l)" 4
 check "runbook: a guest whose backups are hidden is unknown, not without a backup" "$(grep -c 'So is a guest whose GET /access/permissions with path=/vms/{vmid} lacks VM.Backup' "$R/runbooks/backup_coverage.md")" 1
-check "runbook: decommission counts a hidden backup list as unread" "$(grep -c 'lists VM.Backup with path=/vms/{vmid} and Datastore.AllocateSpace with path=/storage/{storage}: else an empty list is unread' "$R/runbooks/decommission_guest.md")" 1
+# the number beside a right is its propagate flag: one that comes through a pool shows as 0 (real host, 2027-01-01)
+check "runbooks: each that reads /access/permissions on a storage says a right listed as 0 still counts" "$(grep -l 'path=/storage/{storage}' "$R"/runbooks/*.md | xargs grep -c 'even as 0' | grep -vc ':0$')" "$(grep -l 'path=/storage/{storage}' "$R"/runbooks/*.md | wc -l)"
+# on a parent path the number matters: it says whether the right passes down to the guests
+check "runbook: old snapshots: a guest list that may be short is reported as one" "$(grep -c 'with path=/vms lists VM.Audit as 1, report that guests may be missing' "$R/runbooks/snapshot_hygiene.md")" 1
+# Proximo waits 60 s unless told; a 120 s shutdown came back timed_out after 61 s (real host, 2027-01-01)
+check "runbooks: each one that runs a task asks Proximo to wait 600 s" "$(grep -l 'Tasks need wait=600' "$R"/runbooks/*.md | wc -l)/$(grep -lE '(POST|PUT|DELETE) /nodes' "$R"/runbooks/*.md | wc -l)" 7/7
+# "fields=" with no name is refused, exit 2: a container with no network card and no mount point has nothing to name there
+check "runbook: container restore skips the config read when there is nothing to name" "$(grep -c 'every netN and mpN (none: skip this read)' "$R/runbooks/ct_restore_test.md")" 1
+check "mcp notes: a right listed as 0 still counts" "$(tr '\n' ' ' <"$R/references/mcp-servers.md" | tr -s ' ' | grep -c "A right that's listed counts, even with a 0 beside it")" 1
+check "runbook: decommission counts a hidden backup list as unread" "$(grep -c 'lists (even as 0) VM.Backup with path=/vms/{vmid} and Datastore.AllocateSpace with path=/storage/{storage}: else an empty list is unread' "$R/runbooks/decommission_guest.md")" 1
 check "runbooks: a restore test with an empty backup list stops and never says none" "$(cat "$R/runbooks/restore_test.md" "$R/runbooks/ct_restore_test.md" | grep -c 'Empty: stop; it may be hidden, not none (needs VM\.Backup, Datastore\.AllocateSpace)')" 2
 
 ## Proximo notes: the names and settings 0.60.0 reads, and what the shell's exit code means.

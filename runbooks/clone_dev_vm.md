@@ -2,7 +2,7 @@
 
 product: pve
 
-Show each plan, wait for a yes. Tasks need task.succeeded=true. Failed read, failed write, timeout: stop.
+Show each plan, wait for a yes. Tasks need wait=600, task.succeeded=true. Failed read, failed write, timeout: stop.
 
 1. In steps 1-3 {vmid} is the template. GET /nodes/{node}/qemu/{vmid}/pending with fields=key (no net0: stop). GET /nodes/{node}/qemu/{vmid}/config with fields=name,template and each ide, sata, scsi, virtio key in that list (only those): stop unless template is 1 and one is cloudinit. Operator: confirm its name; give new name, id, pool, storage, memory, address, user, key.
 2. GET /cluster/nextid with vmid=the new id: refused means in use. GET /cluster/resources with type=vm, fields=name: the name must be free.

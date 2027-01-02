@@ -15,9 +15,10 @@ What was measured, and where:
 - **Proximo 0.60.0, on 2027-01-01, against a stand-in API and a stand-in ssh,
   not a PVE host:** the install, config, `doctor`, registration and arming steps
   below, the tools, the exit codes, and how a hidden backup list looks.
-- **A PVE 9.2 host, on 2027-01-01, with 0.60.0, reads only:** `doctor` with the
-  node certificate pinned, and what comes back when a token may not see a backup
-  or a disk.
+- **A single PVE 9.2 host, on 2027-01-01, with 0.60.0:** `doctor` with the node
+  certificate pinned, what comes back when a token may not see a backup, a disk
+  or a guest, and 12 of the 13 runbooks followed by a script on throwaway guests
+  (restores, clones, snapshots, deletes). `redteam_lab` was not.
 - **A PVE 9.2.2 host, on 2026-11-22, with Proximo 0.56.0:** the rest of how PVE
   behaves (restore identity, clone rights, the pool fence).
 - `templates/proximo-token-setup.sh` last ran on a host on 2026-10-23, and
@@ -221,7 +222,12 @@ address from the DHCP server, or give the guest a static one.
   of those empty lists; 0.60.0 passes them all on with no warning. Disks are
   hidden the same way, by `VM.Config.Disk` on the guest. So before you say a
   guest has no backup, read `GET /access/permissions` with
-  `path=/storage/<storage>`, then with `path=/vms/<vmid>`. Ways to see backups:
+  `path=/storage/<storage>`, then with `path=/vms/<vmid>`. **A right that's listed
+  counts, even with a 0 beside it.** The number says whether the right passes
+  down to the paths below, and a right that comes through a pool shows as 0. On a
+  real host a token that did see a guest's backup showed `"VM.Backup": 0` for
+  that guest. On a parent path such as `/vms` the number matters: it has to be 1
+  to cover the guests. Ways to see backups:
   - Armed, the setup script's user and write token hold both rights for guests
     in pool `agent`.
   - The user lists them as root on the node: `pvesm list <storage> --content backup`.
