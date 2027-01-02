@@ -36,6 +36,7 @@ server makes the API calls, the skill supplies the rules and the pitfalls.
 `references/mcp-servers.md` compares Proximo and ProxmoxMCP-Plus, sets up
 Proximo with a read-only token and a pool-scoped write token
 (`templates/proximo-token-setup.sh`), and lists what was measured through it.
+The runbooks need Proximo 0.60.0 or later. For 0.58 or 0.59, use release 1.6.4.
 
 ## What's new in 1.6.4
 
@@ -47,7 +48,7 @@ Two new runbooks and a sync with Proximo 0.58.0. Full list in `CHANGELOG.md`.
   after a load you run, and tells you when to stop it. Both tested on PVE 9
   and PVE 8.
 - **Runbooks match Proximo 0.58.0**, which hands every answer whole. Use
-  Proximo 0.58.0 or later with them.
+  Proximo 0.58 or 0.59 with that release.
 - **Tests** stop when `mktemp` fails instead of writing under `/bin`.
 
 ## What's new in 1.6.3

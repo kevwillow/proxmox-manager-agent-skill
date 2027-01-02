@@ -1,15 +1,16 @@
 #!/bin/bash
 # proximo-token-setup.sh: least-privilege Proxmox tokens for an MCP server
-# (written for Proximo 0.45+; the write token works for any client that takes a
+# (written for Proximo; the write token works for any client that takes a
 # PVE API token). Edit the settings below, then run ONCE on the Proxmox host as root:
 #   bash proximo-token-setup.sh
 #
 # It makes two privsep tokens on user proximo@pve: the read token Proximo serves
-# when disarmed, and the write token for a job served by configuration. (Since
-# 0.52 a person arms with a login, `proximo-core arm`, not with this token.)
+# when disarmed, and the write token for a job served by configuration. (A
+# person arms with a login, `proximo-shell arm`, not with this token.)
 #   proximo@pve!read    PVEAuditor on /: audit everything, change nothing (it does NOT
 #                       see backup archives: PVE lists them only to a holder of
-#                       Datastore.AllocateSpace on the storage and VM.Backup on the guest)
+#                       Datastore.AllocateSpace on the storage and VM.Backup on the guest. Those two can
+#                       also delete backups: see references/mcp-servers.md)
 #   proximo@pve!write   the grants below, each also given to the user
 #                       (a privsep token's rights are the intersection of both)
 #     /                                     PVEAuditor        audit everything
@@ -18,7 +19,7 @@
 #     /storage/$VM_STORAGE                  PVEDatastoreUser  allocate VM disks
 #     /storage/$BACKUP_STORAGE              PVEDatastoreUser  write backups (of guests in the pool)
 #     /sdn/zones/localnetwork/$BRIDGE       PVESDNUser        attach NICs to the bridge
-# Why more than `proximo mint pve --write --scope /pool/agent` prints: that token
+# Why more than `proximo-shell mint pve --write --scope /pool/agent` prints: that token
 # holds PVEVMAdmin on the pool only, so cloning a template kept outside the pool
 # fails with "403 Permission check failed (/vms/<template>, VM.Clone)" (measured,
 # PVE 9.2.2), and the clone also needs disk space and SDN.Use.

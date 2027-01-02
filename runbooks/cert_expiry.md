@@ -1,8 +1,8 @@
 # Check when node certificates expire
 
-plane: pve
+product: pve
 
-Reads only: never write. Lists: read plain first, and an empty list ends there (fields= on an empty list is refused). Otherwise read again with the fields named. An answer that fails or is refused is unread.
+Reads only: never write. Read with the fields named. An empty list is an answer; one that fails or is refused is unread.
 
 1. GET /nodes (fields=node,status). Each offline node is unread.
 2. For each online {node}: GET /nodes/{node}/time (fields=time) for now. GET /nodes/{node}/certificates/info (fields=filename,notafter,subject). Unread: that node is unknown.

@@ -1,6 +1,6 @@
 # Build a dev VM from a template
 
-plane: pve
+product: pve
 
 Show each plan, wait for a yes. Tasks need task.succeeded=true. Failed read, failed write, timeout: stop.
 
