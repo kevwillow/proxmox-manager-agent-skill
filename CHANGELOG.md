@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.7.0 (2027-01-02)
 
 - **Four runbook fixes from live tests on Proximo 0.60.0.** A script followed 12
   of the 13 runbooks on a real, single-node PVE 9.2 host, and four things in the
@@ -27,7 +27,7 @@
   Not tried on 0.60.0: `redteam_lab`, anything on a cluster, and an agent on a
   container with no network card (a script did that one). Known and not fixed: a
   restore test that stops before step 5 leaves the copy behind, powered off but
-  with its network card on.
+  with its network card still connected.
 
 - **The runbooks and Proximo notes now need Proximo 0.60.0 or later.** That
   release refuses a runbook that says `plane: pve`, so none of ours loaded on it.

@@ -38,6 +38,24 @@ Proximo with a read-only token and a pool-scoped write token
 (`templates/proximo-token-setup.sh`), and lists what was measured through it.
 The runbooks need Proximo 0.60.0 or later. For 0.58 or 0.59, use release 1.6.4.
 
+## What's new in 1.7.0
+
+The runbooks and Proximo notes now need Proximo 0.60.0 or later. If you're on 0.58
+or 0.59, stay on 1.6.4, or upgrade Proximo and this skill together. Your old
+Proximo setup needs changes first: the steps are in `references/mcp-servers.md`.
+Full list in `CHANGELOG.md`.
+
+- **The runbooks load on Proximo 0.60.0.** It refuses the ones in 1.6.4.
+- **Safety: an empty list no longer reads as "no backup".** Proxmox leaves out
+  backups and disks a token may not see, with no error. The runbooks now check
+  the token's rights, stop, or say they don't know.
+- **Four fixes from live tests on a PVE 9.2 host:** rights listed as 0, tasks that
+  take over a minute, containers with no network card, and short guest lists.
+- **One-time setup moved out of `SKILL.md`** to `references/mode-a-bootstrap.md`
+  and `references/sudoers-allowlist.md`.
+- **Releases come with a signed build record.** `SECURITY.md` shows how to check
+  one.
+
 ## What's new in 1.6.4
 
 Two new runbooks and a sync with Proximo 0.58.0. Full list in `CHANGELOG.md`.
