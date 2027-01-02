@@ -1,33 +1,35 @@
-# Attaches a source tarball and its signed build-provenance attestation to each GitHub release.
+# Push a version tag and this makes a DRAFT release holding a source tarball, its checksum and its signed
+# build-provenance attestation. A person checks the draft, adds the notes and publishes it. The files have to
+# go in first: this repo's releases are immutable, so a published one takes no more files (v1.7.0 has none).
 # The attestation is a Sigstore bundle (keyless, signed through GitHub's OIDC token) holding an
 # in-toto SLSA provenance statement for the tarball. Check a download with:
 #   gh attestation verify proxmox-manager-agent-skill-<tag>.tar.gz --repo kevwillow/proxmox-manager-agent-skill
-# workflow_dispatch takes the tag of an existing release, to add the files to an older one.
+# workflow_dispatch takes a tag that has no release yet, for when the run on the tag push failed.
 name: release
 
 on:
-  release:
-    types: [published]
+  push:
+    tags: ["v*.*.*"]
   workflow_dispatch:
     inputs:
       tag:
-        description: "Tag of an existing release, e.g. v1.6.4"
+        description: "A pushed tag with no release yet, e.g. v1.7.1"
         required: true
 
 permissions:
   contents: read
 
 jobs:
-  attach:
+  draft:
     if: ${{ !github.event.repository.private }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
-      contents: write      # upload the three files to the release
+      contents: write      # make the draft release with the three files
       id-token: write      # Sigstore signing through GitHub's OIDC token
       attestations: write  # record the attestation on the repository
     env:
-      TAG: ${{ github.event.release.tag_name || inputs.tag }}
+      TAG: ${{ inputs.tag || github.ref_name }}
     steps:
       - name: Check the tag
         run: |
@@ -48,11 +50,11 @@ jobs:
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: dist/${{ env.NAME }}.tar.gz
-      - name: Attach the tarball, its checksum and the attestation to the release
+      - name: Make a draft release with the tarball, its checksum and the attestation
         env:
           GH_TOKEN: ${{ github.token }}
           BUNDLE: ${{ steps.attest.outputs.bundle-path }}
         run: |
           cp "$BUNDLE" "dist/$NAME.tar.gz.sigstore.json"
-          gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber \
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --draft --verify-tag --title "$TAG" --notes "" \
             "dist/$NAME.tar.gz" "dist/$NAME.tar.gz.sha256" "dist/$NAME.tar.gz.sigstore.json"

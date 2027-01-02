@@ -38,6 +38,11 @@ Proximo with a read-only token and a pool-scoped write token
 (`templates/proximo-token-setup.sh`), and lists what was measured through it.
 The runbooks need Proximo 0.60.0 or later. For 0.58 or 0.59, use release 1.6.4.
 
+## What's new in 1.7.1
+
+The same skill as 1.7.0, with the signed files attached. 1.7.0 went out without
+them.
+
 ## What's new in 1.7.0
 
 The runbooks and Proximo notes now need Proximo 0.60.0 or later. If you're on 0.58
