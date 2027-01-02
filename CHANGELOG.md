@@ -2,6 +2,33 @@
 
 ## Unreleased
 
+- **Four runbook fixes from live tests on Proximo 0.60.0.** A script followed 12
+  of the 13 runbooks on a real, single-node PVE 9.2 host, and four things in the
+  text needed fixing:
+  - **A right listed as 0 still counts for that guest or storage.**
+    `GET /access/permissions` puts a number beside each right, and a right that
+    comes through a pool shows as 0. That looks like "no", and our own test script
+    read it that way. `backup_coverage`, `decommission_guest`, `storage_capacity`
+    and `references/mcp-servers.md` now say so.
+  - **Every runbook that runs a task now asks for `wait=600`.** Proximo stops
+    waiting after 60 seconds unless told, and the runbooks stop on a timeout. So a
+    slow restore or shutdown would end the runbook while Proxmox carried on.
+  - **`ct_restore_test` works on a container with no network card.** It told the
+    agent to read the network and mount point settings by name. With none to name,
+    Proximo refuses the read, and the runbook says to stop on a failed read.
+  - **`snapshot_hygiene` says when its guest list may be short.** A token without
+    audit rights on `/` got 4 of 31 guests, with no error.
+
+  After the fixes, an AI agent followed `backup_coverage`, `restore_test`,
+  `ct_restore_test` and `decommission_guest` on that host on its own. Root checked
+  that the right guests were gone and their backups were still there. A few words
+  in `backup_coverage` changed after that.
+
+  Not tried on 0.60.0: `redteam_lab`, anything on a cluster, and an agent on a
+  container with no network card (a script did that one). Known and not fixed: a
+  restore test that stops before step 5 leaves the copy behind, powered off but
+  with its network card on.
+
 - **The runbooks and Proximo notes now need Proximo 0.60.0 or later.** That
   release refuses a runbook that says `plane: pve`, so none of ours loaded on it.
   0.59 refuses the new `product: pve`, so one file can't serve both. If you're
@@ -22,8 +49,8 @@
 
   Checked on 0.60.0 against a stand-in API: the new setup, the exit codes and
   loading all 13 runbooks. Checked on a real PVE 9.2 host, reads only: `doctor`
-  and the hidden backup and disk lists. No runbook has been run start to finish
-  on 0.60.0 yet.
+  and the hidden backup and disk lists. The live runbook tests came after this
+  change; see the entry above.
 
 - **Proximo notes brought up to 0.59.0.** `references/mcp-servers.md` still
   described 0.56.0, and four of its notes were wrong. Three had gone out of

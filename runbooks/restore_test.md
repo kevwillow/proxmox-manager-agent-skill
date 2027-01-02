@@ -2,7 +2,7 @@
 
 product: pve
 
-Never write to the original: check each write's id is step 2's. Show each plan, wait for a yes. Tasks need task.succeeded=true. Failed write or timeout: stop.
+Never write to the original: check each write's id is step 2's. Show each plan, wait for a yes. Tasks need wait=600, task.succeeded=true. Failed write or timeout: stop.
 
 1. GET /nodes/{node}/storage/{storage}/content with content=backup and the original vmid. Empty: stop; it may be hidden, not none (needs VM.Backup, Datastore.AllocateSpace). Operator picks the volid and a known-text file.
 2. GET /cluster/nextid for an id the operator accepts; they open its agent lane.
@@ -13,4 +13,4 @@ Never write to the original: check each write's id is step 2's. Show each plan, 
 7. GET /nodes/{node}/qemu/{vmid}/agent/file-read with that file; compare exactly. Failed or empty: boot proven, data not.
 8. Re-read step 5's read-back fields: stop unless unchanged. POST /nodes/{node}/qemu/{vmid}/status/stop; on a separate yes re-read, then DELETE /nodes/{node}/qemu/{vmid} with purge=1. Keep the backup.
 
-Report volid, file, result, copy gone or not. Operator closes the agent lane.
+Report volid, file, result, copy gone? Operator closes the lane.

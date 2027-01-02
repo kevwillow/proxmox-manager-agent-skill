@@ -2,7 +2,7 @@
 
 product: pve
 
-Show each plan, wait for a yes. Tasks need task.succeeded=true. Failed read, failed write, timeout: stop. Run 1-3 disarmed (a write token can't see the bridge or all guests); the operator arms for 4.
+Show each plan, wait for a yes. Tasks need wait=600, task.succeeded=true. Failed read, failed write, timeout: stop. Run 1-3 disarmed (a write token can't see the bridge or all guests); the operator arms for 4.
 
 1. Operator: {node}, lab bridge {iface}, pool, each template, new id, name, address. GET /nodes/{node}/network/{iface}: stop unless type bridge, active 1, and no bridge_ports, address, cidr, address6, cidr6, gateway or gateway6.
 2. Guests on {iface} join it. GET /cluster/resources with type=vm (fields=vmid,node,type); read netN of each on {node} as in 3 (lxc: container). List them; go on at a yes.
