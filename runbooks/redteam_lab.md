@@ -1,6 +1,6 @@
 # Build a sealed red-team lab
 
-plane: pve
+product: pve
 
 Show each plan, wait for a yes. Tasks need task.succeeded=true. Failed read, failed write, timeout: stop. Run 1-3 disarmed (a write token can't see the bridge or all guests); the operator arms for 4.
 

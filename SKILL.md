@@ -52,7 +52,7 @@ every change before running it. Pass `unique=1` when a restored copy may run
 beside its original (any restore to a new VMID): without it the copy keeps the
 original's MAC address and SMBIOS UUID. Leave it off only to rebuild a lost
 guest in place, where the old identity is wanted. With Proximo,
-work disarmed and let the user run `proximo arm` when a change is needed.
+work disarmed and let the user run `proximo-shell arm` when a change is needed.
 Setup, the API paths, and measured gotchas are in `references/mcp-servers.md`.
 For a restore test through Proximo, follow `runbooks/restore_test.md`; before
 changing a VM through it, follow `runbooks/snapshot_change.md`; to build a
@@ -1290,7 +1290,7 @@ Stop and tell the user before a write would push the pool past about 80%.
 - `references/firewall-basics.md` — cluster/node/VM firewall hierarchy,
   common rule patterns, and the default behavior once pve-firewall is enabled.
 - `references/mcp-servers.md` — choosing and setting up a Proxmox MCP server
-  (Proximo 0.45+), its API paths, and gotchas measured through it.
+  (Proximo 0.60.0 or later), its API paths, and gotchas measured through it.
 - `references/proxmox-api-token.md` — creating, scoping and revoking API
   tokens with `pveum`, including the pool-scoped least-privilege setup.
 - `references/sudoers-allowlist.md` — the sudoers whitelist for the scoped SSH

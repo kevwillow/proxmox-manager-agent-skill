@@ -750,7 +750,7 @@ done
 check "runbook: a backup that warned is its own class, by exact form" "$(grep -c 'Exactly WARNINGS: and a number finished with warnings' "$R/runbooks/backup_failures.md")" 1
 check "runbook: backup task lists are read in pages that fit" "$(grep -c 'limit=4, start=0' "$R/runbooks/backup_failures.md")" 1
 check "runbook: a job with no run seen is not called a failure" "$(grep -c 'That is not a failure: it may not have been due' "$R/runbooks/backup_failures.md")" 1
-check "runbook: overcommit unread or refused is unknown, with the permission named" "$(grep -c 'Unread or refused (Proxmox lists disks only with VM.Config.Disk' "$R/runbooks/storage_capacity.md")" 1
+check "runbook: overcommit from a list that may be short is a minimum, with the permission named" "$(grep -c 'VM.Config.Disk on each guest\. Without Datastore.Allocate the sum is a minimum: above the total is still overcommitted, else unknown' "$R/runbooks/storage_capacity.md")" 1
 check "runbook: thin pool metadata is checked" "$(grep -c 'metadata_size,metadata_used' "$R/runbooks/storage_capacity.md")" 1
 check "runbooks: now comes from the node, not the agent's clock" "$(grep -c 'GET /nodes/{node}/time' "$R/runbooks/cert_expiry.md" "$R/runbooks/backup_failures.md" "$R/runbooks/snapshot_hygiene.md" | awk -F: '{s+=$2} END{print s}')" 3
 check "runbook: snapshots are deleted only when picked, each on its own yes" "$(grep -c -e 'nothing is deleted unpicked' -e 'For each pick, on its own yes: re-read step 2' "$R/runbooks/snapshot_hygiene.md")" 2
@@ -768,15 +768,27 @@ check "runbook: restore copy stop and delete are separate steps" "$(grep -c 'sta
 check "runbook: snapshot restart applies only after a rollback" "$(grep -c '^7\. After a rollback the VM is stopped\.' "$R/runbooks/snapshot_change.md")" 1
 check "runbook: proximo_ snapshots are matched by prefix" "$(grep -c 'any starting with proximo_' "$R/runbooks/snapshot_hygiene.md")" 1
 check "runbook: update report includes repository warnings" "$(grep -c 'repository errors and warnings, and the pending' "$R/runbooks/update_check.md")" 1
-check "runbooks: list reads never name fields on an empty list first" "$(grep -c 'read plain first' "$R/runbooks/backup_coverage.md" "$R/runbooks/update_check.md" | awk -F: '{s+=$2} END{print s}')" 2
+# Proximo 0.60.0 reads only "product:"; "plane:" is refused and the runbook isn't served
+check "runbooks: every one opens with a title and product: pve" "$(for f in "$R"/runbooks/*.md; do sed -n '1{/^# ./!q};3{/^product: pve$/p;q}' "$f"; done | wc -l)/$(grep -l '^plane:' "$R"/runbooks/*.md | wc -l)" "$(ls "$R"/runbooks/*.md | wc -l)/0"
+check "runbooks: none says fields= on an empty list is refused (it answers [] now)" "$(cat "$R"/runbooks/*.md | grep -c -e 'on an empty list is refused' -e 'read plain first')" 0
+check "runbooks: none is over the 1,800 characters Proximo advises" "$(for f in "$R"/runbooks/*.md; do (( $(wc -m <"$f") <= 1800 )) || echo "$f"; done | wc -l)" 0
+# PVE answers 200 and an empty list when the token may not see the backups, and 0.60.0 passes that on
+check "runbooks: each that lists backups says what a token needs to see them" "$(for f in $(grep -l 'content=backup (fields=v\|content=backup and the' "$R"/runbooks/*.md); do grep -q 'VM\.Backup' "$f" && grep -q 'Datastore\.AllocateSpace' "$f" && echo ok; done | wc -l)" 4
+check "runbook: a guest whose backups are hidden is unknown, not without a backup" "$(grep -c 'So is a guest whose GET /access/permissions with path=/vms/{vmid} lacks VM.Backup' "$R/runbooks/backup_coverage.md")" 1
+check "runbook: decommission counts a hidden backup list as unread" "$(grep -c 'lists VM.Backup with path=/vms/{vmid} and Datastore.AllocateSpace with path=/storage/{storage}: else an empty list is unread' "$R/runbooks/decommission_guest.md")" 1
+check "runbooks: a restore test with an empty backup list stops and never says none" "$(cat "$R/runbooks/restore_test.md" "$R/runbooks/ct_restore_test.md" | grep -c 'Empty: stop; it may be hidden, not none (needs VM\.Backup, Datastore\.AllocateSpace)')" 2
 
-## Proximo notes: what the shell's exit code means, and what 0.58 and 0.59 changed.
+## Proximo notes: the names and settings 0.60.0 reads, and what the shell's exit code means.
 M="$R/references/mcp-servers.md"
 check "mcp notes: a failed task is exit 5 and an unfinished one is exit 6" "$(grep -c -E '^  \| (5 \| It ran and failed|6 \| Not known to have finished)' "$M")" 2
 check "mcp notes: after a 2, 4 or 6 the target is looked at before a change is sent again" "$(grep -A1 'After a 2, a 4 or a 6, read stderr and look at the target' "$M" | grep -c 'change again')" 1
 check "mcp notes: a refused plan is exit 2, not 0" "$(grep -A1 'If Proximo$' "$M" | grep -c 'refuses it, both exit 2')" 1
 check "mcp notes: no advice to raise the read cap 0.58 removed" "$(grep -c 'Have the user raise' "$M")" 0
 check "mcp notes: a guest command is written as a JSON list on both lanes" "$(grep -c "'command=\[\"/usr/bin/id\",\"-u\"\]'" "$M")" 1
+check "mcp notes: no command, tool or setting that 0.60.0 dropped" "$(cat "$M" "$R/SKILL.md" "$R/templates/proximo-token-setup.sh" | grep -c -E 'proximo-core|audit_(verify|entries)|PROXIMO_(API_BASE_URL|TOKEN_PATH|CA_BUNDLE|VERIFY_TLS|ARM_SOURCE|READONLY_SOURCE)')" 0
+check "mcp notes: the install names the extra the MCP door needs" "$(grep -c "uv tool install 'proximo-proxmox\[mcp-stdio\]==<version>'" "$M")" 1
+check "mcp notes: the rights that show backups can also delete them, and the notes say so" "$(tr '\n' ' ' <"$M" | tr -s ' ' | grep -c 'The same two rights let that token delete those backups')" 1
+check "mcp notes: a wrong value is found by PVE (4), a wrong name by Proximo (3)" "$(tr '\n' ' ' <"$M" | tr -s ' ' | grep -c 'A parameter name PVE doesn.t publish exits 3, even with `--plan`\. A wrong value passes the plan')" 1
 
 ## Create scripts: bad arguments stop before any PVE command runs.
 fresh

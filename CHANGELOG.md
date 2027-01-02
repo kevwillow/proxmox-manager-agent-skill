@@ -2,6 +2,29 @@
 
 ## Unreleased
 
+- **The runbooks and Proximo notes now need Proximo 0.60.0 or later.** That
+  release refuses a runbook that says `plane: pve`, so none of ours loaded on it.
+  0.59 refuses the new `product: pve`, so one file can't serve both. If you're
+  on Proximo 0.58 or 0.59, stay on release 1.6.4 of this skill.
+  - **An empty backup list no longer counts as "no backup".** Proxmox answers
+    with an empty list when a token may not see the backups, and Proximo 0.60.0
+    passes that on with no warning. `backup_coverage` now calls those guests
+    unknown, `decommission_guest` counts the list as unread, and both restore
+    tests stop and say it may be hidden.
+  - `storage_capacity` had the same hole with disks. Without the right to see
+    them all, it now gives overcommit as a minimum.
+  - `references/mcp-servers.md` has the new setup (the `[mcp-stdio]` extra, the
+    sites file, `proximo-shell`, `proximo-mcp-stdio`), the new tool names and exit
+    codes, and a table of what each runbook needs. It now makes the config folder
+    and names the token files, which the old steps left out. It also warns that
+    the two rights that let a token see backups let it delete them too.
+  - `templates/proximo-token-setup.sh` changes in its comments only.
+
+  Checked on 0.60.0 against a stand-in API: the new setup, the exit codes and
+  loading all 13 runbooks. Checked on a real PVE 9.2 host, reads only: `doctor`
+  and the hidden backup and disk lists. No runbook has been run start to finish
+  on 0.60.0 yet.
+
 - **Proximo notes brought up to 0.59.0.** `references/mcp-servers.md` still
   described 0.56.0, and four of its notes were wrong. Three had gone out of
   date; the `--plan` one was wrong on 0.56.0 too:
